@@ -5,7 +5,7 @@ from abc import ABCMeta, abstractmethod
 from typing import Any
 
 from libqtile import config, hook
-from libqtile.backend.base import Drawer
+from libqtile.backend.base.drawer import Drawer
 from libqtile.backend.base.float_states import FloatStates
 from libqtile.command.base import CommandError, CommandObject, ItemT, expose_command
 from libqtile.group import _Group
@@ -633,7 +633,7 @@ class Window(_Window, metaclass=ABCMeta):
 
     def add_config_inhibitors(self) -> None:
         for rule in self.qtile.config.idle_inhibitors:
-            if rule.match is None or rule.match.compare(self):
+            if rule.function is None and (rule.match is None or rule.match.compare(self)):
                 self.add_idle_inhibitor(rule.when)
 
     @expose_command()
