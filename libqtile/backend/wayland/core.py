@@ -44,7 +44,7 @@ import signal
 import sys
 import time
 from collections import defaultdict
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from pathlib import Path
 from typing import Any
 
@@ -53,7 +53,7 @@ from libqtile.backend import base
 from libqtile.backend.wayland import inputs
 from libqtile.backend.wayland.idle_inhibit import IdleInhibitorManager
 from libqtile.backend.wayland.idle_notify import IdleNotifier
-from libqtile.backend.wayland.window import Base, Internal, Static, Window
+from libqtile.backend.wayland.window import Base, Internal, Static, Window, resolve_animation
 from libqtile.command.base import allow_when_locked, expose_command
 from libqtile.config import Output, Screen, ScreenRect
 from libqtile.group import _Group
@@ -255,6 +255,12 @@ def on_system_bell_cb(userdata: ffi.CData, view: ffi.CData) -> None:
     core.handle_system_bell(wid)
 
 
+@ffi.def_extern()
+def anim_complete_cb(wid: int, cb_data: ffi.CData) -> None:
+    core = ffi.from_handle(cb_data)
+    core.on_animation_complete(wid)
+
+
 def get_wlr_log_level() -> int:
     if logger.level <= logging.DEBUG:
         return lib.WLR_DEBUG
@@ -313,6 +319,9 @@ class Core(base.Core):
             sys.exit(1)
         os.environ["WAYLAND_DISPLAY"] = self.display_name
         self.qw_cursor = lib.qw_server_get_cursor(self.qw)
+        self.qw.anim_complete_cb = lib.anim_complete_cb
+        self._anim_complete_callbacks: dict[int, list[tuple[int, Callable[[], None]]]] = {}
+        self._anim_generation: dict[int, int] = defaultdict(int)
 
         self.painter = Painter(self)
         self._locked = False
@@ -1004,6 +1013,106 @@ class Core(base.Core):
     def handle_system_bell(self, wid: int) -> None:
         window = self.qtile.windows_map.get(wid, None)
         hook.fire("system_bell", window)
+
+    def bump_anim_generation(self, wid: int) -> None:
+        """Carry completion callbacks forward when a placement replaces an animation."""
+        self._anim_generation[wid] += 1
+        generation = self._anim_generation[wid]
+        callbacks = self._anim_complete_callbacks.get(wid, [])
+        if callbacks:
+            self._anim_complete_callbacks[wid] = [
+                (generation, callback) for _, callback in callbacks
+            ]
+
+    def forget_anim_state(self, wid: int) -> None:
+        """Drop per-window animation bookkeeping once a window is destroyed."""
+        self._anim_generation.pop(wid, None)
+        self._anim_complete_callbacks.pop(wid, None)
+
+    def finish_anim_callbacks(self, wid: int) -> None:
+        """Finish pending animation callbacks before starting another group move."""
+        generation = self._anim_generation.get(wid)
+        callbacks = self._anim_complete_callbacks.pop(wid, [])
+        for cb_generation, callback in callbacks:
+            if cb_generation == generation:
+                callback()
+
+    def _run_anim_callbacks(self, wid: int, generation: int) -> None:
+        if self._anim_generation.get(wid) != generation:
+            return
+
+        callbacks = self._anim_complete_callbacks.pop(wid, [])
+        for cb_generation, callback in callbacks:
+            if cb_generation == generation:
+                callback()
+
+    def register_anim_complete(self, wid: int, callback: Callable[[], None]) -> None:
+        gen = self._anim_generation.get(wid, 0)
+        self._anim_complete_callbacks.setdefault(wid, []).append((gen, callback))
+
+    def on_animation_complete(self, wid: int) -> None:
+        gen = self._anim_generation.get(wid)
+        if gen is None:
+            return
+
+        self.qtile.call_soon(self._run_anim_callbacks, wid, gen)
+
+    def animate_group_switch(self, screen, old_group, new_group, warp) -> None:
+        if old_group is new_group:
+            super().animate_group_switch(screen, old_group, new_group, warp)
+            return
+
+        duration, ease = resolve_animation(self.qtile, "slide", None, None)
+        if duration == 0:
+            super().animate_group_switch(screen, old_group, new_group, warp)
+            return
+
+        try:
+            old_index = self.qtile.groups.index(old_group)
+            new_index = self.qtile.groups.index(new_group)
+        except ValueError:
+            super().animate_group_switch(screen, old_group, new_group, warp)
+            return
+
+        direction = 1 if new_index > old_index else -1
+        offset = screen.width * direction
+
+        sliding_out = list(old_group.windows)
+        old_group.screen = None
+
+        if sliding_out:
+            remaining = len(sliding_out)
+
+            def _on_slide_out_done():
+                nonlocal remaining
+                remaining -= 1
+                if remaining == 0 and old_group.screen is None:
+                    old_group.hide()
+
+            for win in sliding_out:
+                win.animate_to(
+                    win.x - offset,
+                    win.y,
+                    win.width,
+                    win.height,
+                    duration=duration,
+                    ease=ease,
+                    on_complete=_on_slide_out_done,
+                )
+        else:
+            old_group.hide()
+
+        new_group.set_screen(screen, warp)
+        for win in new_group.windows:
+            win.animate_to(
+                win.x,
+                win.y,
+                win.width,
+                win.height,
+                duration=duration,
+                ease=ease,
+            )
+            win.seed_anim_offset(offset, 0, duration, ease)
 
 
 class Painter:
