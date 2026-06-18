@@ -37,9 +37,6 @@ pango_ffi.cdef(
     typedef ... GError;
     typedef int gint;
 
-    int
-    FcInit(void);
-
     void
     pango_cairo_show_layout (cairo_t *cr,
                              PangoLayout *layout);
@@ -61,6 +58,9 @@ pango_ffi.cdef(
 
     void
     pango_attr_list_unref (PangoAttrList *list);
+
+    typedef ... PangoCairoFontMap;
+    void pango_cairo_font_map_set_default (PangoCairoFontMap *fontmap);
 
     void
     pango_layout_set_font_description (PangoLayout *layout,
