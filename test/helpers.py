@@ -5,13 +5,16 @@ Defining them here rather than in conftest.py avoids issues with circular import
 between test/conftest.py and test/backend/<backend>/conftest.py files.
 """
 
+import atexit
 import ctypes
 import faulthandler
 import functools
+import itertools
 import logging
 import multiprocessing
 import os
 import select
+import shutil
 import signal
 import subprocess
 import sys
@@ -38,6 +41,58 @@ LOG_PIPE_BUFFER_SIZE = 128 * 1024
 
 max_sleep = 5.0
 sleep_time = 0.1
+
+# test/scripts/window.py opens the fifo named by this environment variable and
+# writes to it once its window has reached the display server. It is a path
+# rather than an inherited fd because the window may be spawned by qtile itself
+# (e.g. scratchpad dropdowns) rather than by the test.
+READY_FIFO_ENV = "QTILE_TEST_READY_FIFO"
+READY_DIR = Path(tempfile.mkdtemp(prefix="qtile-test-ready-"))
+atexit.register(shutil.rmtree, READY_DIR, ignore_errors=True)
+ready_ids = itertools.count()
+
+
+def ready_fifo(name=None):
+    """Return the path of a ready fifo for `name`, creating it if needed.
+
+    Without a name, a fresh fifo is created.
+    """
+    if name is None:
+        name = f"window-{next(ready_ids)}"
+    path = READY_DIR / name
+    if not path.exists():
+        os.mkfifo(path)
+    return path
+
+
+def wait_for_ready(path, proc=None, timeout=10):
+    """Wait until a window signals on the ready fifo `path`.
+
+    If `proc` is given, fail as soon as that process exits without signalling.
+    """
+    fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+    pidfd = os.pidfd_open(proc.pid) if proc is not None else None
+    try:
+        fds = [fd] if pidfd is None else [fd, pidfd]
+        deadline = time.time() + timeout
+        while True:
+            remaining = deadline - time.time()
+            if remaining <= 0:
+                raise TimeoutError(f"{path} did not become ready in time")
+            readable, _, _ = select.select(fds, [], [], remaining)
+            if fd in readable:
+                if not os.read(fd, 16):
+                    raise AssertionError(f"{path} closed without signalling ready")
+                return
+            if pidfd in readable:
+                raise AssertionError(
+                    f"process exited (code {proc.wait()}) "
+                    "before signalling that its window was ready"
+                )
+    finally:
+        os.close(fd)
+        if pidfd is not None:
+            os.close(pidfd)
 
 
 class Retry:
@@ -345,24 +400,29 @@ class TestManager:
 
             self.testwindows.remove(proc)
 
-    def create_window(self, create, failed=None):
+    def create_window(self, create, wait_ready=None):
         """
-        Uses the function `create` to create a window.
+        Uses the function `create` to create a window, then waits for qtile to
+        see it and returns.
 
-        Waits until qtile actually maps the window and then returns.
+        If `create` only issues requests over a display-server connection the
+        caller already owns (e.g. a raw xcffib window), qtile's own `sync()`
+        is enough to guarantee the window is visible by the time this
+        returns. If `create` spawns an external process instead, pass
+        `wait_ready` -- a zero-argument callable that blocks until that
+        process has deterministically signalled it is mapped (and raises if
+        it dies first) -- since qtile can't see the window until the other
+        process gets around to creating it.
         """
         client = self.c
         start = len(client.windows())
         create()
 
-        @Retry(ignore_exceptions=(RuntimeError,))
-        def success():
-            while failed is None or not failed():
-                if len(client.windows()) > start:
-                    return True
-            raise RuntimeError("window has not appeared yet")
+        if wait_ready is not None:
+            wait_ready()
 
-        return success()
+        self.c.sync()
+        assert len(client.windows()) > start, "window has not appeared yet"
 
     def _spawn_window(self, *args):
         """Starts a program which opens a window
@@ -375,6 +435,7 @@ class TestManager:
             raise AssertionError("Trying to run nothing! (missing arguments)")
 
         proc = None
+        fifo = ready_fifo()
 
         def spawn():
             nonlocal proc
@@ -383,15 +444,17 @@ class TestManager:
             env.pop("DISPLAY", None)
             env.pop("WAYLAND_DISPLAY", None)
             env.update(self.backend.env)
+            env[READY_FIFO_ENV] = fifo.as_posix()
             proc = subprocess.Popen(args, env=env)
             self.testwindows.append(proc)
 
-        def failed():
-            if proc.poll() is not None:
-                return True
-            return False
+        def wait_ready():
+            try:
+                wait_for_ready(fifo, proc)
+            finally:
+                fifo.unlink()
 
-        self.create_window(spawn, failed=failed)
+        self.create_window(spawn, wait_ready=wait_ready)
         return proc
 
     def kill_window(self, proc):
@@ -406,14 +469,8 @@ class TestManager:
         proc.wait()
         self.testwindows.remove(proc)
 
-        @Retry(ignore_exceptions=(ValueError,))
-        def success():
-            if len(self.c.windows()) < start:
-                return True
-            raise ValueError("window is still in client list!")
-
-        if not success():
-            raise AssertionError("Window could not be killed...")
+        self.c.sync()
+        assert len(self.c.windows()) < start, "Window could not be killed..."
 
     def test_window(
         self,
@@ -472,7 +529,6 @@ class TestManager:
         assert len(seen) == len(screens), "Not all screens had an attached group."
 
 
-@Retry(ignore_exceptions=(AssertionError,))
 def assert_window_died(client, window_info):
     client.sync()
     wid = window_info["id"]
