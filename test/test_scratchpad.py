@@ -1,20 +1,11 @@
-import sys
-from pathlib import Path
-
 import pytest
 
 import libqtile.config
 import libqtile.layout
 import libqtile.widget
 from libqtile.confreader import Config
-from test.helpers import Retry, close_window
+from test.helpers import close_window, window_command
 from test.layouts.layout_utils import assert_focus_path, assert_focused
-
-
-def spawn_cmd(title):
-    script = Path(__file__).parent / "scripts" / "window.py"
-    cmd = f"{sys.executable} {script.as_posix()} --name TestWindow {title} normal"
-    return cmd
 
 
 class ScratchPadBaseConfig(Config):
@@ -24,13 +15,17 @@ class ScratchPadBaseConfig(Config):
         libqtile.config.ScratchPad(
             "SCRATCHPAD",
             dropdowns=[
-                libqtile.config.DropDown("dd-a", spawn_cmd("dd-a"), on_focus_lost_hide=False),
-                libqtile.config.DropDown("dd-b", spawn_cmd("dd-b"), on_focus_lost_hide=False),
-                libqtile.config.DropDown("dd-c", spawn_cmd("dd-c"), on_focus_lost_hide=True),
-                libqtile.config.DropDown("dd-d", spawn_cmd("dd-d"), on_focus_lost_hide=True),
+                libqtile.config.DropDown(
+                    "dd-a", window_command("dd-a"), on_focus_lost_hide=False
+                ),
+                libqtile.config.DropDown(
+                    "dd-b", window_command("dd-b"), on_focus_lost_hide=False
+                ),
+                libqtile.config.DropDown("dd-c", window_command("dd-c"), on_focus_lost_hide=True),
+                libqtile.config.DropDown("dd-d", window_command("dd-d"), on_focus_lost_hide=True),
                 libqtile.config.DropDown(
                     "dd-e",
-                    spawn_cmd("dd-e"),
+                    window_command("dd-e"),
                     match=libqtile.config.Match(title="dd-e"),
                     on_focus_lost_hide=False,
                 ),
@@ -39,8 +34,12 @@ class ScratchPadBaseConfig(Config):
         libqtile.config.ScratchPad(
             "SINGLE_SCRATCHPAD",
             dropdowns=[
-                libqtile.config.DropDown("dd-e", spawn_cmd("dd-e"), on_focus_lost_hide=False),
-                libqtile.config.DropDown("dd-f", spawn_cmd("dd-f"), on_focus_lost_hide=False),
+                libqtile.config.DropDown(
+                    "dd-e", window_command("dd-e"), on_focus_lost_hide=False
+                ),
+                libqtile.config.DropDown(
+                    "dd-f", window_command("dd-f"), on_focus_lost_hide=False
+                ),
             ],
             single=True,
         ),
@@ -48,10 +47,10 @@ class ScratchPadBaseConfig(Config):
             "GEOMETRY_SCRATCHPAD",
             dropdowns=[
                 libqtile.config.DropDown(
-                    "dd-a", spawn_cmd("dd-a"), x=0.2, y=0.2, width=0.6, height=0.6
+                    "dd-a", window_command("dd-a"), x=0.2, y=0.2, width=0.6, height=0.6
                 ),
                 libqtile.config.DropDown(
-                    "dd-b", spawn_cmd("dd-b"), x=0.2, y=0.2, width=0.6, height=0.6
+                    "dd-b", window_command("dd-b"), x=0.2, y=0.2, width=0.6, height=0.6
                 ),
             ],
         ),
@@ -67,17 +66,16 @@ class ScratchPadBaseConfig(Config):
 scratchpad_config = pytest.mark.parametrize("manager", [ScratchPadBaseConfig], indirect=True)
 
 
-@Retry(ignore_exceptions=(KeyError,))
 def is_spawned(manager, name, scratch_group="SCRATCHPAD"):
-    manager.c.group[scratch_group].dropdown_info(name)["window"]
-    return True
+    info = manager.c.group[scratch_group].dropdown_info(name)
+    if "window" not in info:
+        manager.wait_for_window(name)
+        info = manager.c.group[scratch_group].dropdown_info(name)
+    assert "window" in info
 
 
-@Retry(ignore_exceptions=(ValueError,))
 def is_killed(manager, name):
-    if "window" not in manager.c.group["SCRATCHPAD"].dropdown_info(name):
-        return True
-    raise ValueError("not yet killed")
+    assert "window" not in manager.c.group["SCRATCHPAD"].dropdown_info(name)
 
 
 @scratchpad_config

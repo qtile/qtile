@@ -5,8 +5,9 @@ from libqtile import bar, layout
 from libqtile.config import Screen
 from libqtile.confreader import Config
 from libqtile.widget.tasklist import TaskList
+from test.helpers import window_command
 from test.layouts.layout_utils import assert_focused
-from test.test_scratchpad import is_spawned, spawn_cmd
+from test.test_scratchpad import is_spawned
 
 
 class TaskListTestWidget(TaskList):
@@ -52,7 +53,9 @@ def tasklist_manager(request, manager_nospawn, override_xdg, monkeypatch, positi
             libqtile.config.ScratchPad(
                 "SCRATCHPAD",
                 dropdowns=[
-                    libqtile.config.DropDown("dd-a", spawn_cmd("dd-a"), on_focus_lost_hide=False),
+                    libqtile.config.DropDown(
+                        "dd-a", window_command("dd-a"), on_focus_lost_hide=False
+                    ),
                 ],
             ),
             libqtile.config.Group("a"),
