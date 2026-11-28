@@ -739,8 +739,8 @@ def test_screen_change_debounce(manager_nospawn):
 @pytest.mark.usefixtures("hook_fixture")
 def test_screen_change(manager_nospawn):
     @Retry(ignore_exceptions=(AssertionError))
-    def assert_inc_calls(num: int):
-        assert manager_nospawn.screen_change_calls.value == num
+    def assert_min_calls(num: int):
+        assert manager_nospawn.screen_change_calls.value >= num
 
     def inc_screen_change_calls(event):
         manager_nospawn.screen_change_calls.value += 1
@@ -749,7 +749,9 @@ def test_screen_change(manager_nospawn):
     hook.subscribe.screen_change(inc_screen_change_calls)
 
     manager_nospawn.start(BareConfig)
-    assert_inc_calls(1)
+    # The X server may send its own ScreenChangeNotify during startup, on top of the
+    # one we fire when the config is loaded.
+    assert_min_calls(1)
 
 
 @pytest.mark.usefixtures("hook_fixture")
