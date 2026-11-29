@@ -30,6 +30,30 @@ let
       version = local-version;
 
       src = ./..; # use the source of the git repo
+
+      propagatedBuildInputs =
+        let
+          py = pkgs.python3Packages.overrideScope (
+            _: prev: {
+              xcffib = prev.xcffib.overrideAttrs {
+                version = "1.14.0";
+                src = prev.fetchPypi {
+                  pname = "xcffib";
+                  version = "1.14.0";
+                  hash = "sha256-GsMtBRp2kbKSLnlg8E5CF2JsGXQsO3ihLLeO2j5uqXc=";
+                };
+              };
+            }
+          );
+
+          replaced = [
+            py.xcffib
+            py.cairocffi
+          ];
+          replacedNames = map (p: p.pname) replaced;
+        in
+        replaced
+        ++ lib.filter (dep: !(lib.elem (dep.pname or "") replacedNames)) qtile-prev.propagatedBuildInputs;
     }
     // {
       env = build-config.resolved-env-vars;
