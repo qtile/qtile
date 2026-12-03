@@ -48,12 +48,26 @@ static void update_pointer_focus(struct qw_cursor *cursor, struct wlr_surface *s
     }
 }
 
+static void qw_cursor_dispatch_motion(struct qw_cursor *cursor, int wid, int sx, int sy,
+                                      uint32_t time) {
+    uint32_t rate = cursor->drag_polling_rate; // 0 = unlimited
+    if (rate == 0 || (time - cursor->last_motion_time) > 1000 / rate) {
+        cursor->last_motion_time = time;
+        cursor->server->pointer_event_cb(wid, sx, sy, QW_POINTER_MOTION, cursor->server->cb_data);
+    }
+}
+
 static void qw_cursor_dispatch_pointer_notification(struct qw_cursor *cursor, double sx, double sy,
                                                     uint32_t time) {
     struct qw_server *server = cursor->server;
     struct qw_view *view = cursor->view;
 
     if (cursor->pointer_masked || server->pointer_event_cb == NULL) {
+        return;
+    }
+
+    if (cursor->pointer_grabbed) {
+        qw_cursor_dispatch_motion(cursor, cursor->pressed_wid, (int)sx, (int)sy, time);
         return;
     }
 
@@ -80,13 +94,9 @@ static void qw_cursor_dispatch_pointer_notification(struct qw_cursor *cursor, do
             // pointer entered a new window
             server->pointer_event_cb(new_wid, (int)sx, (int)sy, QW_POINTER_ENTER, server->cb_data);
         }
-    } else if ((new_wid != -1 && new_internal) || cursor->pointer_grabbed) {
-        // pointer moved within an internal window or we're dragging
-        uint32_t rate = cursor->drag_polling_rate; // 0 = unlimited
-        if (rate == 0 || (time - cursor->last_motion_time) > 1000 / rate) {
-            cursor->last_motion_time = time;
-            server->pointer_event_cb(new_wid, (int)sx, (int)sy, QW_POINTER_MOTION, server->cb_data);
-        }
+    } else if (new_wid != -1 && new_internal) {
+        // pointer moved within an internal window
+        qw_cursor_dispatch_motion(cursor, new_wid, (int)sx, (int)sy, time);
     }
 }
 
@@ -807,4 +817,14 @@ void qw_cursor_drag_polling_rate(struct qw_cursor *cursor, int32_t rate) {
 
 void qw_cursor_grab_pointer(struct qw_cursor *cursor, bool grabbed) {
     cursor->pointer_grabbed = grabbed;
+
+    // On ungrab, dispatch any pointer crossing notifications
+    if (!grabbed) {
+        struct wlr_surface *surface = NULL;
+        double sx = 0.0, sy = 0.0;
+        cursor->view = qw_server_view_at(cursor->server, cursor->cursor->x, cursor->cursor->y,
+                                         &surface, &sx, &sy);
+        update_pointer_focus(cursor, surface, sx, sy);
+        qw_cursor_dispatch_pointer_notification(cursor, sx, sy, 0);
+    }
 }
