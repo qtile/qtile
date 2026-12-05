@@ -767,6 +767,18 @@ def test_drag_to_move_window(manager):
     assert (info["x"], info["y"]) == (250, 180)  # 100 + 150, 100 + 80
     assert (info["width"], info["height"]) == (200, 150)
 
+    # Perform another drag, this time the pointer ends outside the window
+    manager.backend.fake_motion(255, 185)
+
+    manager.backend.hold_modifier("super")
+    manager.backend.fake_button_press(3)
+    manager.backend.fake_motion(245, 185)
+    manager.backend.fake_button_release(3)
+    manager.backend.release_modifier("super")
+
+    info = manager.c.window.info()
+    assert (info["x"], info["y"]) == (240, 180)  #  250 - 10
+
 
 @pytest.mark.parametrize("manager", [DragToMoveConfig], indirect=True)
 def test_drag_release_modifier_before_button(manager):
