@@ -863,6 +863,7 @@ bool qw_server_init(struct qw_server *server) {
         wlr_log(WLR_ERROR, "failed to create wl_display struct");
         return false;
     }
+    wl_display_set_default_max_buffer_size(server->display, 1024 * 1024);
 
     server->backend =
         wlr_backend_autocreate(wl_display_get_event_loop(server->display), &server->session);
