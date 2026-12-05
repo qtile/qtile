@@ -41,8 +41,7 @@ Be sure that you GPG-sign (i.e. the ``-S`` argument to ``git commit``) this comm
 
 7. Push your tag commit to master.
 
-8. Update `the release string
-   <https://github.com/qtile/qtile.org/blob/master/config.toml#L49>`_ on
-   qtile.org.
+8. Run the qtile.org repo's ``./scripts/update-release.sh`` and push the result
+   to update the web page.
 
 8. Relax and enjoy a $beverage. Thanks for releasing!
