@@ -140,6 +140,12 @@ bool qw_surfaces_on_same_output(struct wlr_surface *surface_a, struct wlr_surfac
 
 struct qw_view *qw_view_from_wlr_surface(struct wlr_surface *surface, bool *is_layer_surface,
                                          bool *is_session_lock_surface) {
+    bool dummy_is_layer_surface, dummy_is_session_lock_surface;
+    if (is_layer_surface == NULL)
+        is_layer_surface = &dummy_is_layer_surface;
+    if (is_session_lock_surface == NULL)
+        is_session_lock_surface = &dummy_is_session_lock_surface;
+
     *is_layer_surface = false;
     *is_session_lock_surface = false;
 

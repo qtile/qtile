@@ -119,6 +119,7 @@ struct qw_view {
     const char *(*get_wm_type)(void *self);
     bool (*has_fixed_size)(void *self);
     int (*get_parent)(void *self);
+    void (*unfocus)(void *self);
 
     // Private data: pointer to an array of 4 pointers to wlr_scene_rect for borders
     struct {

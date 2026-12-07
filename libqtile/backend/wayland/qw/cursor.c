@@ -31,6 +31,22 @@ void qw_cursor_destroy(struct qw_cursor *cursor) {
 static void qw_cursor_dispatch_pointer_notification(struct qw_cursor *cursor, double sx, double sy,
                                                     uint32_t time);
 
+// Whether an xdg popup currently owns the seat's pointer and keyboard grabs.
+static bool qw_cursor_popup_grab_active(struct qw_cursor *cursor) {
+    struct qw_server *server = cursor->server;
+
+    struct wlr_xdg_popup_grab *grab;
+    wl_list_for_each(grab, &server->xdg_shell->popup_grabs, link) {
+        if (grab->seat == server->seat &&
+            server->seat->keyboard_state.grab == &grab->keyboard_grab &&
+            !wl_list_empty(&grab->popups)) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
 // Pointer focus helper function
 static void update_pointer_focus(struct qw_cursor *cursor, struct wlr_surface *surface, double sx,
                                  double sy) {
@@ -68,6 +84,13 @@ static void qw_cursor_dispatch_pointer_notification(struct qw_cursor *cursor, do
 
     if (cursor->pointer_grabbed) {
         qw_cursor_dispatch_motion(cursor, cursor->pressed_wid, (int)sx, (int)sy, time);
+        return;
+    }
+
+    if (qw_cursor_popup_grab_active(cursor)) {
+        // Remember where the pointer is without dispatching an enter.
+        cursor->prev_wid = view ? view->wid : -1;
+        cursor->prev_was_internal = view && view->view_type == QW_VIEW_INTERNAL;
         return;
     }
 
