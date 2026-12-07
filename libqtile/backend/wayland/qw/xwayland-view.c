@@ -48,6 +48,11 @@ static void qw_xwayland_view_do_focus(struct qw_xwayland_view *xwayland_view,
 
     // Deactivate previous surface if any
     if (prev_surface != NULL) {
+        struct qw_view *view = qw_view_from_wlr_surface(prev_surface, NULL, NULL);
+        if (view != NULL && view->unfocus != NULL) {
+            view->unfocus(view);
+        }
+
         qw_util_deactivate_surface(prev_surface);
     }
 

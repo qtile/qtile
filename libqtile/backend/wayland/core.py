@@ -658,6 +658,13 @@ class Core(base.Core):
         modmask = translate_masks(key.modifiers) & ~lib.QW_IGNORED_MODIFIERS
         return keysym, modmask
 
+    def get_code_from_sym(self, keysym: int) -> int | None:
+        xkb_code = lib.qw_server_get_code_from_sym(self.qw, keysym)
+        if xkb_code == lib.XKB_KEYCODE_INVALID:
+            return None
+        else:
+            return xkb_code
+
     def get_button_code(self, button: int) -> int:
         return lib.qw_util_get_button_code(button)
 

@@ -220,6 +220,15 @@ TEST_CLIENTS: list[TestClient] = [
         includes=[QW_PROTO_OUT_PATH, TEST_CLIENT_SRC_PATH],
     ),
     TestClient(
+        name="popup",
+        sources=[
+            TEST_CLIENT_SRC_PATH / "popup.c",
+            CLIENT_BASE,
+            QW_PROTO_OUT_PATH / "xdg-shell-protocol.c",
+        ],
+        includes=[QW_PROTO_OUT_PATH, TEST_CLIENT_SRC_PATH],
+    ),
+    TestClient(
         name="layer-shell",
         sources=[
             TEST_CLIENT_SRC_PATH / "layer-shell.c",

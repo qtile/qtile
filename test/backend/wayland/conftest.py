@@ -110,12 +110,16 @@ class WaylandBackend(Backend):
         self.manager.c.eval("self.core.fake_click()")
 
     def fake_key_press(self, keysym):
-        keycode = int(self.manager.c.eval(f"self.core.get_code_from_sym({keysym})")) - 8
-        self.keyboard.assert_ok(f"press {keycode}")
+        keycode = self.manager.c.eval(f"self.core.get_code_from_sym({keysym})")
+        assert keycode != "None"
+        evdev_code = int(keycode) - 8
+        self.keyboard.assert_ok(f"press {evdev_code}")
 
     def fake_key_release(self, keysym):
-        keycode = int(self.manager.c.eval(f"self.core.get_code_from_sym({keysym})")) - 8
-        self.keyboard.assert_ok(f"release {keycode}")
+        keycode = self.manager.c.eval(f"self.core.get_code_from_sym({keysym})")
+        assert keycode != "None"
+        evdev_code = int(keycode) - 8
+        self.keyboard.assert_ok(f"release {evdev_code}")
 
     def fake_button_press(self, button=1):
         button_code = self.manager.c.eval(f"self.core.get_button_code({button})")
