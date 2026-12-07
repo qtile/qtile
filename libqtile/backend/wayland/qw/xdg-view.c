@@ -61,13 +61,11 @@ static void qw_xdg_view_do_focus(struct qw_xdg_view *xdg_view, struct wlr_surfac
     }
 
     // Deactivate previous surface if any
-    if (prev_surface) {
+    if (prev_surface != NULL) {
         struct qw_view *view = qw_view_from_wlr_surface(prev_surface, NULL, NULL);
         if (view != NULL && view->unfocus != NULL) {
             view->unfocus(view);
         }
-
-        qw_util_deactivate_surface(prev_surface);
     }
 
     qw_xdg_view_activate(xdg_view, true);
@@ -628,10 +626,14 @@ static bool qw_xdg_view_has_fixed_size(void *self) {
 static void qw_xdg_view_unfocus(void *self) {
     struct qw_xdg_view *xdg_view = (struct qw_xdg_view *)self;
 
+    // Close popups
     struct wlr_xdg_popup *popup, *tmp;
     wl_list_for_each_safe(popup, tmp, &xdg_view->xdg_toplevel->base->popups, link) {
         wlr_xdg_popup_destroy(popup);
     }
+
+    // Deactivate surface
+    qw_xdg_view_activate(xdg_view, false);
 }
 
 static struct qw_xdg_popup *qw_server_xdg_popup_new(struct wlr_xdg_popup *wlr_popup,
