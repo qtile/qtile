@@ -187,6 +187,15 @@ xkb_keycode_t qw_server_get_code_from_sym(struct qw_server *server, xkb_keysym_t
 
 void qw_server_keyboard_clear_focus(struct qw_server *server) {
     struct wlr_seat *seat = server->seat;
+
+    struct wlr_surface *prev_surface = seat->keyboard_state.focused_surface;
+    if (prev_surface != NULL) {
+        struct qw_view *view = qw_view_from_wlr_surface(prev_surface, NULL, NULL);
+        if (view != NULL && view->unfocus != NULL) {
+            view->unfocus(view);
+        }
+    }
+
     wlr_seat_keyboard_clear_focus(seat);
     // Deactivate any existing pointer constraints
     qw_cursor_constrain_cursor(server->cursor, NULL);
