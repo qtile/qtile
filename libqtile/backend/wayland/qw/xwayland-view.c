@@ -52,8 +52,6 @@ static void qw_xwayland_view_do_focus(struct qw_xwayland_view *xwayland_view,
         if (view != NULL && view->unfocus != NULL) {
             view->unfocus(view);
         }
-
-        qw_util_deactivate_surface(prev_surface);
     }
 
     qw_xwayland_view_activate(xwayland_view, true);
@@ -896,6 +894,11 @@ static void qw_xwayland_view_update_maximized(void *self, bool maximized) {
     }
 }
 
+static void qw_xwayland_view_unfocus(void *self) {
+    struct qw_xwayland_view *xwayland_view = (struct qw_xwayland_view *)self;
+    qw_xwayland_view_activate(xwayland_view, false);
+}
+
 void qw_server_xwayland_view_new(struct qw_server *server,
                                  struct wlr_xwayland_surface *xwayland_surface) {
     struct qw_xwayland_view *xwayland_view = calloc(1, sizeof(*xwayland_view));
@@ -963,6 +966,7 @@ void qw_server_xwayland_view_new(struct qw_server *server,
     xwayland_view->base.update_minimized = qw_xwayland_view_update_minimized;
     xwayland_view->base.update_maximized = qw_xwayland_view_update_maximized;
     xwayland_view->base.update_fullscreen = qw_xwayland_view_update_fullscreen;
+    xwayland_view->base.unfocus = qw_xwayland_view_unfocus;
 
     xwayland_surface->data = xwayland_view;
 }

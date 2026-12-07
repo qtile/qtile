@@ -120,8 +120,11 @@ void qw_layer_view_focus(struct qw_layer_view *layer_view) {
     }
 
     // Deactivate previous surface if any
-    if (prev_surface) {
-        qw_util_deactivate_surface(prev_surface);
+    if (prev_surface != NULL) {
+        struct qw_view *view = qw_view_from_wlr_surface(prev_surface, NULL, NULL);
+        if (view != NULL && view->unfocus != NULL) {
+            view->unfocus(view);
+        }
     }
 
     // Notify keyboard about entering this surface (for keyboard input)
