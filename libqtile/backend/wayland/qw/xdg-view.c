@@ -85,10 +85,18 @@ static void qw_xdg_view_do_focus(struct qw_xdg_view *xdg_view, struct wlr_surfac
     qw_cursor_constrain_cursor(server->cursor, constraint);
 }
 
+static void qw_xdg_view_close_popups(struct qw_xdg_view *xdg_view) {
+    struct wlr_xdg_popup *popup, *tmp;
+    wl_list_for_each_safe(popup, tmp, &xdg_view->xdg_toplevel->base->popups, link) {
+        wlr_xdg_popup_destroy(popup);
+    }
+}
+
 // Hide the xdg_view (disable scene node and clear keyboard focus if needed)
 static void qw_xdg_view_hide(void *self) {
     struct qw_xdg_view *xdg_view = (struct qw_xdg_view *)self;
     wlr_scene_node_set_enabled(&xdg_view->base.content_tree->node, false);
+    qw_xdg_view_close_popups(xdg_view);
     qw_xdg_view_activate(xdg_view, false);
 
     // Clear keyboard focus if this view was focused
@@ -626,13 +634,7 @@ static bool qw_xdg_view_has_fixed_size(void *self) {
 static void qw_xdg_view_unfocus(void *self) {
     struct qw_xdg_view *xdg_view = (struct qw_xdg_view *)self;
 
-    // Close popups
-    struct wlr_xdg_popup *popup, *tmp;
-    wl_list_for_each_safe(popup, tmp, &xdg_view->xdg_toplevel->base->popups, link) {
-        wlr_xdg_popup_destroy(popup);
-    }
-
-    // Deactivate surface
+    qw_xdg_view_close_popups(xdg_view);
     qw_xdg_view_activate(xdg_view, false);
 }
 

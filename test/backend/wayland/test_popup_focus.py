@@ -121,3 +121,22 @@ def test_internal_focus_dismisses_xdg_popup(wmanager, test_client):
     wmanager.backend.fake_key_press(keysyms["a"])
     wmanager.backend.fake_key_release(keysyms["a"])
     assert wmanager.c.eval("self._internal_keys") == f"[{keysyms['a']}]"
+
+
+def test_hide_dismisses_xdg_popup(wmanager, test_client):
+    """Hiding a window dismisses its popup(s)."""
+    test_client.assert_ok("show win_a")
+    wait_for_windows(wmanager, 1)
+
+    win_a = window_by_name(wmanager.c, "win_a")
+    win_a.set_position_floating(50, 50)
+
+    # Focus the client and open a grabbing popup.
+    wmanager.backend.fake_motion(200, 200)
+    assert wmanager.c.window.info()["name"] == "win_a"
+    test_client.assert_ok("popup")
+
+    # Hiding the parent window must dismiss the popup
+    wid = wmanager.c.window.info()["id"]
+    wmanager.c.eval(f"self.windows_map[{wid}].hide()")
+    assert_popup_done(test_client)
