@@ -94,6 +94,19 @@ static void qw_cursor_dispatch_pointer_notification(struct qw_cursor *cursor, do
         return;
     }
 
+    struct wlr_output *new_output =
+        wlr_output_layout_output_at(server->output_layout, cursor->cursor->x, cursor->cursor->y);
+    if (new_output != NULL && new_output != cursor->prev_output) {
+        // dispatch screen enter event
+        struct qw_output *output = new_output->data;
+        wlr_log(WLR_DEBUG, "screen change");
+        if (output != NULL) {
+            server->pointer_event_cb(0, output->x, output->y, QW_POINTER_SCREEN_ENTER,
+                                     server->cb_data);
+        }
+        cursor->prev_output = new_output;
+    }
+
     int new_wid = view ? view->wid : -1;
     bool new_internal = view && view->view_type == QW_VIEW_INTERNAL;
 

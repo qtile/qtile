@@ -44,6 +44,7 @@ struct qw_cursor {
     // wids of the Internal or client view currently under the pointer (-1 if none).
     int prev_wid;
     bool prev_was_internal;
+    struct wlr_output *prev_output;
     bool pointer_masked;
     uint32_t drag_polling_rate;
     uint32_t last_motion_time;
