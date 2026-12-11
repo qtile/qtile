@@ -619,11 +619,6 @@ class Connection:
     def keysym_to_keycode(self, keysym):
         return self.sym_to_codes.get(keysym, [0])
 
-    def keycode_to_keysym(self, keycode, modifier):
-        if keycode >= len(self.code_to_syms) or modifier >= len(self.code_to_syms[keycode]):
-            return 0
-        return self.code_to_syms[keycode][modifier]
-
     def create_window(self, x, y, width, height, desired_depth=32):
         depth, visual = self.default_screen._get_depth_and_visual(desired_depth)
 
