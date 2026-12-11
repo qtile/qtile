@@ -259,15 +259,6 @@ class InteractiveCommandClient:
         next_node = self._current_node.parent.navigate(self._current_node.object_type, name)
         return self.__class__(self._command, current_node=next_node)
 
-    def normalize_item(self, item: str) -> str | int:
-        "Normalize the item according to Qtile._items()."
-        object_type = (
-            self._current_node.object_type
-            if isinstance(self._current_node, CommandGraphObject)
-            else None
-        )
-        return _normalize_item(object_type, item)
-
 
 def _normalize_item(object_type: str | None, item: str) -> str | int:
     if object_type in ["group", "widget", "bar"]:
