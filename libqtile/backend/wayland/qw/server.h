@@ -99,8 +99,13 @@ typedef int (*cursor_button_cb_t)(int button, uint32_t mask, bool pressed, bool 
                                   int y, int wid, void *userdata);
 
 // Pointer enter/leave/motion event on an Internal view (e.g. a bar).
-enum qw_pointer_event_type { QW_POINTER_ENTER = 0, QW_POINTER_LEAVE = 1, QW_POINTER_MOTION = 2 };
-typedef void (*pointer_event_cb_t)(int wid, int sx, int sy, int event_type, void *userdata);
+enum qw_pointer_event_type {
+    QW_POINTER_ENTER = 0,
+    QW_POINTER_LEAVE = 1,
+    QW_POINTER_MOTION = 2,
+    QW_POINTER_SCREEN_ENTER = 3
+};
+typedef void (*pointer_event_cb_t)(int wid, int x, int y, int event_type, void *userdata);
 
 // Forward declaration for wlr_output
 struct wlr_output;

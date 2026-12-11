@@ -465,16 +465,33 @@ class Core(base.Core):
             return
 
         win = self.qtile.windows_map.get(wid)
-        if win is None or not isinstance(win, Base):
-            return
+        if win is not None and isinstance(win, Base):
+            if event_type == lib.QW_POINTER_ENTER:
+                win.handle_pointer_notify_enter(sx, sy)
+                return
+            if event_type == lib.QW_POINTER_LEAVE:
+                win.handle_pointer_notify_leave(sx, sy)
+                return
+            if event_type == lib.QW_POINTER_MOTION:
+                if not win.handle_pointer_notify_motion(sx, sy):
+                    self.handle_pointer_notify_motion(sx, sy)
+                return
 
-        if event_type == lib.QW_POINTER_ENTER:
-            win.handle_pointer_notify_enter(sx, sy)
-        elif event_type == lib.QW_POINTER_LEAVE:
-            win.handle_pointer_notify_leave(sx, sy)
-        elif event_type == lib.QW_POINTER_MOTION:
-            if not win.handle_pointer_notify_motion(sx, sy):
-                self.handle_pointer_notify_motion(sx, sy)
+        if event_type == lib.QW_POINTER_SCREEN_ENTER:
+            # TODO: This is stolen from get_screen_from_output... should consolidate fns
+            screen = None
+            for screen in self.qtile.screens:
+                # Outputs alias if they have the same (x, y) and share the same Screen, so
+                # we don't need to check the if the width and height match the Screen's.
+                if screen.x == sx and screen.y == sy:
+                    break
+
+            if (
+                self.qtile.config.follow_mouse_focus is True
+                and screen
+                and self.qtile.current_screen != screen
+            ):
+                self.qtile.focus_screen(screen.index, False)
 
     def update_drag_polling_rate(self):
         rate = self.qtile.current_screen.drag_polling_rate or 0
