@@ -75,9 +75,6 @@ class PangoLayout:
     def set_ellipsize(self, ellipzize):
         pango.pango_layout_set_ellipsize(self._pointer, ellipzize)
 
-    def get_ellipsize(self):
-        return pango.pango_layout_get_ellipsize(self._pointer)
-
     def get_pixel_size(self):
         width = ffi.new("int[1]")
         height = ffi.new("int[1]")
