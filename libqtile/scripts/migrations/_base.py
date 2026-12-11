@@ -176,10 +176,6 @@ class _QtileMigrator:
         return cls.SUMMARY
 
     @classmethod
-    def show_id(cls) -> str:
-        return cls.ID
-
-    @classmethod
     def get_version(cls) -> tuple[int, ...]:
         return tuple(int(x) for x in cls.AFTER_VERSION.split("."))
 
