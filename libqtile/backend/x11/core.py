@@ -59,7 +59,7 @@ SELECTION_TEXT_TARGETS = ("UTF8_STRING", "STRING", "TEXT")
 
 
 def get_keys() -> list[str]:
-    return list(xcbq.keysyms.keys())
+    return list(keysyms.keys())
 
 
 def get_modifiers() -> list[str]:
@@ -154,7 +154,7 @@ class Core(base.Core):
         self._painter = None
         self._xtest = self.conn.conn(xcffib.xtest.key)
 
-        numlock_code = self.conn.keysym_to_keycode(xcbq.keysyms["num_lock"])[0]
+        numlock_code = self.conn.keysym_to_keycode(keysyms["num_lock"])[0]
         self._numlock_mask = xcbq.ModMasks.get(self.conn.get_modifier(numlock_code), 0)
         self._valid_mask = ~(
             self._numlock_mask
@@ -509,7 +509,7 @@ class Core(base.Core):
     def lookup_key(self, key: config.Key | config.KeyChord) -> tuple[int, int]:
         """Find the keysym and the modifier mask for the given key"""
         if isinstance(key.key, str):
-            keysym = xcbq.keysyms.get(key.key.lower())
+            keysym = keysyms.get(key.key.lower())
             if not keysym:
                 raise utils.QtileError(f"Unknown keysym: {key.key}")
 
@@ -939,7 +939,7 @@ class Core(base.Core):
     def simulate_keypress(self, modifiers, key):
         """Simulates a keypress on the focused window."""
         modmasks = xcbq.translate_masks(modifiers)
-        keysym = xcbq.keysyms.get(key.lower())
+        keysym = keysyms.get(key.lower())
 
         class DummyEv:
             pass

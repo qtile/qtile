@@ -22,7 +22,6 @@ from xcffib.xproto import CW, EventMask, WindowClass
 
 from libqtile.backend.x11 import window
 from libqtile.backend.x11.xcursors import Cursors
-from libqtile.backend.x11.xkeysyms import keysyms
 from libqtile.config import Output, ScreenRect
 from libqtile.log_utils import logger
 from libqtile.utils import QtileError, hex, rgb
@@ -842,21 +841,6 @@ class Painter:
 
     def __del__(self):
         self.conn.disconnect()
-
-
-def get_keysym(key: str) -> int:
-    keysym = keysyms.get(key.lower())
-    if not keysym:
-        raise XCBQError(f"Unknown key: {key}")
-    return keysym
-
-
-def translate_modifiers(mask: int) -> list[str]:
-    r = []
-    for k, v in ModMasks.items():
-        if mask & v:
-            r.append(k)
-    return r
 
 
 def translate_masks(modifiers: list[str]) -> int:
