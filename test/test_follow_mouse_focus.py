@@ -135,6 +135,37 @@ def test_follow_mouse_focus_across_screens(manager, follow_mouse_focus):
 
 @dualmonitor
 @follow_mouse_focus_config
+def test_follow_mouse_focus_focus_screen(manager, follow_mouse_focus):
+    """Focus the screen on pointer enter for follow mouse focus"""
+    if manager.backend.name == "x11":
+        pytest.skip("Not implemented for x11 yet")
+
+    manager.test_window("one")
+    manager.c.window.set_position_floating(50, 50)
+    manager.c.window.set_size_floating(50, 50)
+    assert manager.c.screen.info()["index"] == 0
+
+    # Move to empty screen 1
+    manager.backend.warp_pointer(805, 45)
+    if follow_mouse_focus is True:
+        assert manager.c.screen.info()["index"] == 1
+
+        manager.test_window("two")
+        manager.c.window.set_position_floating(850, 50)
+        manager.c.window.set_size_floating(50, 50)
+        assert manager.c.window.info()["name"] == "two"
+
+        # Move back to screen 0, but outside of window one
+        manager.backend.warp_pointer(45, 45)
+        assert manager.c.screen.info()["index"] == 0
+        assert manager.c.window.info()["name"] == "one"
+
+    else:
+        assert manager.c.screen.info()["index"] == 0
+
+
+@dualmonitor
+@follow_mouse_focus_config
 def test_follow_mouse_focus_on_static(manager, follow_mouse_focus):
     manager.test_window("one")
     manager.c.window.static(0, 50, 50, 50, 50)
