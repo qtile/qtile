@@ -18,7 +18,6 @@ from test.helpers import (
     SECOND_WIDTH,
     WIDTH,
     BareConfig,
-    Retry,
     assert_window_died,
     window_by_name,
 )
@@ -164,7 +163,6 @@ def test_fullscreen_above_bar(xmanager):
 
     # Focusing away drops "two" out of the fullscreen layer, focusing it again
     # should put it back on top, above the bar.
-    @Retry(ignore_exceptions=(AssertionError,))
     def assert_active(name):
         active = xmanager.c.eval(
             "self.core._root.get_property('_NET_ACTIVE_WINDOW', 'WINDOW', unpack=int)[0]"
@@ -176,12 +174,9 @@ def test_fullscreen_above_bar(xmanager):
     window_by_name(xmanager.c, "two").focus()
     assert_active("two")
 
-    @Retry(ignore_exceptions=(AssertionError,))
-    def assert_above_bar():
-        stack = xmanager.backend.get_all_windows()
-        assert stack.index(wid) > stack.index(bar_wid)
-
-    assert_above_bar()
+    xmanager.c.sync()
+    stack = xmanager.backend.get_all_windows()
+    assert stack.index(wid) > stack.index(bar_wid)
 
 
 @manager_config

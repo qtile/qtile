@@ -1,7 +1,7 @@
 import pytest
 
 from libqtile.backend.x11.xkeysyms import keysyms
-from test.helpers import BareConfig, Retry, window_by_name
+from test.helpers import BareConfig, window_by_name
 
 
 class PopupFollowMouseFocusConfig(BareConfig):
@@ -14,12 +14,10 @@ pytestmark = [
 ]
 
 
-@Retry(ignore_exceptions=(AssertionError,))
 def wait_for_windows(wmanager, count):
     assert len(wmanager.c.windows()) == count
 
 
-@Retry(ignore_exceptions=(AssertionError,))
 def assert_popup_done(client):
     client.assert_true("get_popup_done")
 

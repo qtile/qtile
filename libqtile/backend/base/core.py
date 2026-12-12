@@ -2,8 +2,11 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import select
+import time
 import typing
 from abc import ABCMeta, abstractmethod
+from collections.abc import Callable
 from typing import Any
 
 from libqtile import config, hook
@@ -18,6 +21,33 @@ if typing.TYPE_CHECKING:
     from libqtile.core.manager import Qtile
 
 
+def drain_fd(
+    fd: int | None, dispatch: Callable[[], None], *, settle: float = 0.02, timeout: float = 1.0
+) -> None:
+    """Call `dispatch` until `fd` stops producing new data for `settle` seconds.
+
+    This lets a round-trip response (e.g. a client acking a compositor request,
+    or another process reacting to an event we just caused) arrive and get
+    processed before giving up, bounded overall by `timeout`.
+    """
+    dispatch()
+    if fd is None:
+        return
+    # A closed fd stays "readable" forever, which would spin dispatch() in a
+    # tight loop until the timeout; stop as soon as the peer hangs up instead.
+    hangup = select.POLLHUP | select.POLLERR | select.POLLNVAL | getattr(select, "POLLRDHUP", 0)
+    poller = select.poll()
+    poller.register(fd, select.POLLIN | hangup)
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        events = poller.poll(settle * 1000)
+        if not events:
+            return
+        dispatch()
+        if any(revents & hangup for _, revents in events):
+            return
+
+
 class Core(CommandObject, metaclass=ABCMeta):
     painter: Any
     supports_restarting: bool = True
@@ -25,6 +55,7 @@ class Core(CommandObject, metaclass=ABCMeta):
     idle_inhibitor_manager: IdleInhibitorManager[Any]
     idle_notifier: IdleNotifier
     screen_change_timer: asyncio.TimerHandle | None = None
+    fd: int | None = None
 
     @property
     @abstractmethod
