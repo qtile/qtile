@@ -17,7 +17,7 @@ from libqtile.group import _Group
 from libqtile.lazy import lazy
 from libqtile.utils import guess_terminal
 from test.conftest import dualmonitor, multimonitor
-from test.helpers import BareConfig, Retry, assert_window_died
+from test.helpers import BareConfig, Retry, assert_window_died, close_window
 from test.layouts.layout_utils import assert_focused
 
 configs_dir = Path(__file__).resolve().parent / "configs"
@@ -430,8 +430,7 @@ def test_spawn_in_group(manager, backend_name):
 def test_kill_window(manager):
     manager.test_window("one")
     window_info = manager.c.window.info()
-    manager.c.window[window_info["id"]].kill()
-    assert_window_died(manager.c, window_info)
+    close_window(manager.c, window_info["id"])
 
 
 @manager_config
@@ -600,8 +599,7 @@ def test_static(manager):
     )
     info = manager.c.window.info()
     assert info["name"] == "one"
-    manager.c.window.kill()
-    assert_window_died(manager.c, info)
+    close_window(manager.c)
     with pytest.raises(CommandError):
         manager.c.window.info()
     info = manager.c.windows()[0]

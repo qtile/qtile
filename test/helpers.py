@@ -481,3 +481,25 @@ def assert_window_died(client, window_info):
 
 def window_by_name(client, name):
     return client.window[{w["name"]: w["id"] for w in client.windows()}[name]]
+
+
+def close_window(client, wid=None):
+    """Close a window via window.kill() and wait until qtile has unmanaged it.
+
+    kill() only asks the client to close itself (WM_DELETE_WINDOW /
+    xdg_toplevel.close); the window goes away once that external process
+    reacts. test/scripts/window.py round-trips with the display server after
+    its window is destroyed and then exits, so wait for the process to exit
+    (via a pidfd, since it may not be our child) and then sync() to process the
+    resulting unmap.
+    """
+    win = client.window if wid is None else client.window[wid]
+    info = win.info()
+    pidfd = os.pidfd_open(int(win.eval("self.get_pid()")))
+    try:
+        win.kill()
+        readable, _, _ = select.select([pidfd], [], [], 10)
+        assert readable, f"window {info['id']}'s process did not exit after kill()"
+    finally:
+        os.close(pidfd)
+    assert_window_died(client, info)

@@ -10,7 +10,7 @@ import libqtile.utils
 from libqtile import hook, layout
 from libqtile.resources import default_config
 from test.conftest import BareConfig, dualmonitor
-from test.helpers import Retry
+from test.helpers import Retry, close_window
 
 
 class Call:
@@ -395,7 +395,7 @@ def test_focus_change(manager_nospawn):
     manager_nospawn.c.group.prev_window()
     assert_inc_calls(8)
 
-    manager_nospawn.c.window.kill()
+    close_window(manager_nospawn.c)
     assert_inc_calls(9)
 
 
@@ -478,7 +478,7 @@ def test_group_window_remove(manager_nospawn):
 
     manager_nospawn.start(RemoveGroupWindowConfig)
     manager_nospawn.test_window("Test Window")
-    manager_nospawn.c.window.kill()
+    close_window(manager_nospawn.c)
     assert_group_window(manager_nospawn, "a", "Test Window")
 
 
@@ -532,7 +532,7 @@ def test_client_killed(manager_nospawn):
 
     manager_nospawn.start(ClientKilledConfig)
     manager_nospawn.test_window("Test Client")
-    manager_nospawn.c.window.kill()
+    close_window(manager_nospawn.c)
     assert_window(manager_nospawn, "Test Client")
 
 

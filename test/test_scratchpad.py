@@ -7,7 +7,7 @@ import libqtile.config
 import libqtile.layout
 import libqtile.widget
 from libqtile.confreader import Config
-from test.helpers import Retry
+from test.helpers import Retry, close_window
 from test.layouts.layout_utils import assert_focus_path, assert_focused
 
 
@@ -266,8 +266,7 @@ def test_kill(manager):
     assert manager.c.group["SCRATCHPAD"].dropdown_info("dd-a")["window"]["name"] == "dd-a"
 
     # kill current window "dd-a"
-    manager.c.window.kill()
-    manager.c.sync()
+    close_window(manager.c)
     is_killed(manager, "dd-a")
     assert_focused(manager, "one")
     assert "window" not in manager.c.group["SCRATCHPAD"].dropdown_info("dd-a")

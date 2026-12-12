@@ -3,7 +3,7 @@ import pytest
 import libqtile.config
 from libqtile import layout
 from libqtile.confreader import Config
-from test.helpers import Retry
+from test.helpers import close_window
 from test.layouts.layout_utils import assert_dimensions, assert_focus_path, assert_focused
 
 
@@ -647,7 +647,6 @@ def test_tall_stacked_toggle_auto_maximize(manager):
 
 @monadtallstacked_config
 def test_tall_stacked_window_kill(manager):
-    @Retry(ignore_exceptions=(AssertionError))
     def assert_window_count(num):
         assert len(manager.c.windows()) == num
 
@@ -664,7 +663,7 @@ def test_tall_stacked_window_kill(manager):
     assert_focused(manager, "two")
     assert_dimensions(manager, 400, 0, 396, 511)
 
-    manager.c.window.kill()
+    close_window(manager.c)
     assert_window_count(2)
     assert_focused(manager, "one")
     assert_dimensions(manager, 0, 0, 396, 596)

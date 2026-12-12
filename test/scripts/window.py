@@ -293,3 +293,9 @@ if __name__ == "__main__":
     win.show_all()
 
     Gtk.main()
+
+    # Round-trip with the display server before exiting so that our window's
+    # destruction has been processed there (and qtile told about it) by the
+    # time this process is seen to exit: tests use our exit to know that
+    # qtile has unmanaged the window.
+    Gdk.Display.get_default().sync()
