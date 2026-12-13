@@ -50,7 +50,7 @@ class WaylandInhibitor(Inhibitor):
 
     def __eq__(self, other: Any) -> bool:
         if not isinstance(other, WaylandInhibitor):
-            raise NotImplementedError
+            return NotImplemented
 
         return (
             self.window,
