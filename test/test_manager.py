@@ -538,6 +538,21 @@ def test_delgroup(manager):
 
 
 @manager_config
+def test_delgroup_only_hidden_group(manager):
+    # Reduce to two groups on a single screen: 'a' (shown) and 'b' (only hidden group).
+    manager.c.delgroup("c")
+    manager.c.delgroup("d")
+    manager.test_window("one")
+    manager.c.window.togroup("b")
+    assert manager.c.get_groups()["b"]["windows"] == ["one"]
+
+    # Deleting the only hidden group must evacuate its windows to 'a', not strand them.
+    manager.c.delgroup("b")
+    assert "b" not in manager.c.get_groups()
+    assert manager.c.get_groups()["a"]["windows"] == ["one"]
+
+
+@manager_config
 def test_nextprevgroup(manager):
     manager.c.screen.next_group()
     assert manager.c.group.info()["name"] == "b"
