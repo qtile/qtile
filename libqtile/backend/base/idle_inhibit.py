@@ -72,7 +72,7 @@ class Inhibitor:
 
     def __eq__(self, other: Any) -> bool:
         if not isinstance(other, Inhibitor):
-            raise NotImplementedError
+            return NotImplemented
 
         return (self.window, self.inhibitor_type) == (other.window, other.inhibitor_type)
 

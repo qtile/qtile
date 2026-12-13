@@ -71,6 +71,17 @@ def test_inhibitor_manager():
     assert sorted_methods == ["OPEN", "OPEN", "FULLSCREEN", "FULLSCREEN"]
 
 
+def test_inhibitor_equality_unrelated_type():
+    manager = IdleInhibitorManager(FakeCore())
+    manager.add_window_inhibitor(1, "open")
+    inhibitor = manager.inhibitors[0]
+
+    assert inhibitor == inhibitor
+    assert inhibitor.__eq__(None) is NotImplemented
+    assert inhibitor != "not-an-inhibitor"
+    assert ("not-an-inhibitor" in manager.inhibitors) is False
+
+
 @inhibitor_config
 def test_inhibitor_open(manager):
     assert not is_inhibited(manager)
