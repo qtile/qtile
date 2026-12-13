@@ -709,14 +709,10 @@ class Qtile(CommandObject):
         if name in self.groups_map.keys():
             group = self.groups_map[name]
 
-            # Find a group that's not currently on a screen to bring to the front.
-            target = group.get_previous_group(skip_managed=True)
-
-            # If deleting a hidden group and no other unmanaged group exists,
-            # evacuate its windows to another live group (which may be on a screen).
-            if (target is None or target is group) and group.screen is None:
-                target = group.get_previous_group(skip_managed=False)
-
+            # If the group is displayed on a screen, we need an unmanaged group
+            # to replace it on that screen; if it's hidden, any other group can
+            # receive its windows.
+            target = group.get_previous_group(skip_managed=group.screen is not None)
             if target is None or target is group:
                 raise ValueError("Can't delete all groups.")
 
