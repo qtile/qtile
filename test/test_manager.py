@@ -1178,8 +1178,8 @@ def test_reload_config(manager_nospawn):
     # Here we just want to check configurables are being updated within the live Qtile
     manager_nospawn.start(lambda: BareConfig(file_path=configs_dir / "reloading.py"))
 
-    @Retry(ignore_exceptions=(AssertionError,))
     def assert_dd_appeared():
+        manager_nospawn.wait_for_window("dd")
         assert "dd" in manager_nospawn.c.group.info()["windows"]
 
     # Original config
