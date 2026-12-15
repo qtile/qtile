@@ -431,6 +431,11 @@ class Core(base.Core):
 
         if hasattr(self, handler):
             chain.append(getattr(self, handler))
+
+        # Global keybindings take precedence over internal windows
+        if event.__class__ is xcffib.xproto.KeyPressEvent:
+            chain.reverse()
+
         return chain
 
     def get_valid_timestamp(self):
@@ -760,7 +765,7 @@ class Core(base.Core):
             except IndexError:
                 logger.debug("Invalid desktop index: %s", index)
 
-    def handle_KeyPress(self, event, *, simulated=False) -> None:  # noqa: N802
+    def handle_KeyPress(self, event, *, simulated=False) -> bool:  # noqa: N802
         keysym = self.conn.code_to_syms[event.detail][0]
         key, handled = self.qtile.process_key_event(keysym, event.state & self._valid_mask)
 
@@ -768,17 +773,38 @@ class Core(base.Core):
             # Even though simulated keybindings could use a proper X11 event, we don't want do any fake input
             # This is because it needs extra code for e.g. pressing/releasing the modifiers
             # This we don't want to handle and instead leave to external tools such as xdotool
-            return
+            return False
+
+        if handled:
+            return False
 
         # As we're grabbing async we can't just replay it, so...
         # We need to forward the event to the focused window
-        if not handled and key:
+        if key:
+            # If the event is addressed to an internal window, let that window
+            # handle the original event instead
+            target = self.qtile.windows_map.get(event.event)
+            if isinstance(target, window.Internal):
+                return True
+
+            # If a passive grab trigger is delivered to root while an internal
+            # window has focus, call that window's handler directly
+            focus = self.conn.conn.core.GetInputFocus().reply().focus
+            focused_window = self.qtile.windows_map.get(focus)
+            if isinstance(focused_window, window.Internal):
+                focused_window.handle_KeyPress(event)
+                return False
+
             # We need to ungrab the key as otherwise we get an event loop
             self.ungrab_key(key)
             # Modifier is pressed, just repeat the event with xtest
             self._fake_KeyPress(event)
             # Grab the key again
             self.grab_key(key)
+            return False
+
+        # No global binding matched: let any internal window handler process it.
+        return True
 
     def handle_ButtonPress(self, event) -> None:  # noqa: N802
 
