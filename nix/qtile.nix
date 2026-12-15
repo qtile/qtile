@@ -66,6 +66,9 @@ let
 
       patches = [ ];
 
+      # the test suite is flaky when run in parallel
+      dontUsePytestXdist = true;
+
       disabledTests = qtile-prev.disabledTests ++ [
         # dbus-launch fails in the build sandbox (no /var/lib/dbus/machine-id)
         "test_statusnotifier_item_without_introspection"
