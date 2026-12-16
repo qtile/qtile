@@ -265,3 +265,33 @@ def test_generate_screens_reuses_existing_screens(
     # Replaced screens' bars must have been finalized: one bar window per
     # remaining screen, no leaks from reconfigure
     assert len(manager_nospawn.c.internal_windows()) == 2
+
+
+def test_zero_output_reconfigure_preserves_screens(
+    manager_nospawn, minimal_conf_noscreen, monkeypatch
+):
+    minimal_conf_noscreen.screens = [Screen()]
+
+    def output_info(self) -> list[Output]:
+        if getattr(self, "zero_outputs", False):
+            return []
+        return [Output("DP-1", None, None, None, ScreenRect(0, 0, 800, 600))]
+
+    monkeypatch.setattr(
+        f"libqtile.backend.{manager_nospawn.backend.name}.core.Core.get_output_info",
+        output_info,
+    )
+    manager_nospawn.start(minimal_conf_noscreen)
+    screen_id = manager_nospawn.c.eval("id(self.screens[0])")
+
+    manager_nospawn.c.eval("setattr(self.core, 'zero_outputs', True)")
+    manager_nospawn.c.reconfigure_screens()
+
+    assert manager_nospawn.c.eval("len(self.screens)") == "1"
+    assert manager_nospawn.c.eval("id(self.screens[0])") == screen_id
+
+    manager_nospawn.c.eval("setattr(self.core, 'zero_outputs', False)")
+    manager_nospawn.c.reconfigure_screens()
+
+    assert manager_nospawn.c.eval("id(self.screens[0])") == screen_id
+    assert manager_nospawn.c.eval("all(s.group.screen is s for s in self.screens)") == "True"

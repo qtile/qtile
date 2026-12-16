@@ -446,7 +446,7 @@ class Qtile(CommandObject):
         return self.config.screens
 
     def _process_screens(self, reloading: bool = False) -> None:
-        current_groups = [s.group for s in self.screens]
+        current_groups = [getattr(s, "group", None) for s in self.screens]
         output_info = self.get_output_info()
         config_screens = self.get_screens_from_config(output_info)
         new_screens: list[Screen] = []
@@ -477,7 +477,7 @@ class Qtile(CommandObject):
                 reloading = False
 
             grp = None
-            if i < len(current_groups):
+            if i < len(current_groups) and current_groups[i] is not None:
                 grp = current_groups[i]
             else:
                 # We need to assign a new group
@@ -514,9 +514,13 @@ class Qtile(CommandObject):
             )
             new_screens.append(scr)
 
-        # There needs to be at least one screen.
+        # A transient zero-output event should not discard configured screens.
         if len(new_screens) == 0:
-            new_screens.append(Screen())
+            if self.screens:
+                new_screens = self.screens
+            else:
+                # There needs to be at least one screen.
+                new_screens.append(Screen())
 
         for screen in self.screens:
             if screen not in new_screens:
