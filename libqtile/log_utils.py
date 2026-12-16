@@ -73,8 +73,10 @@ def init_log(
     log_numbackups: int = 1,
     logger: Logger = logger,
 ) -> None:
-    for handler in logger.handlers:
+    warnings_logger = getLogger("py.warnings")
+    for handler in list(logger.handlers):
         logger.removeHandler(handler)
+        warnings_logger.removeHandler(handler)
 
     if log_path is None or os.getenv("QTILE_XEPHYR"):
         # During tests or interactive xephyr development, log to stdout.
@@ -106,7 +108,10 @@ def init_log(
     handler.setFormatter(formatter)
     logger.addHandler(handler)
     logger.setLevel(log_level)
-    # Capture everything from the warnings module.
+    # Capture everything from the warnings module. Captured warnings go to the
+    # "py.warnings" logger, and if that has no handlers, logging gives it a
+    # NullHandler, i.e. they are silently dropped.
     captureWarnings(True)
+    warnings_logger.addHandler(handler)
     warnings.simplefilter("always")
     logger.debug("Starting logging for Qtile")
