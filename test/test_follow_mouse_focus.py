@@ -137,12 +137,13 @@ def test_follow_mouse_focus_across_screens(manager, follow_mouse_focus):
 @follow_mouse_focus_config
 def test_follow_mouse_focus_focus_screen(manager, follow_mouse_focus):
     """Focus the screen on pointer enter for follow mouse focus"""
-    if manager.backend.name == "x11":
-        pytest.skip("Not implemented for x11 yet")
 
     manager.test_window("one")
     manager.c.window.set_position_floating(50, 50)
     manager.c.window.set_size_floating(50, 50)
+
+    # Ensure pointer starts on screen 0
+    manager.backend.warp_pointer(45, 45)
     assert manager.c.screen.info()["index"] == 0
 
     # Move to empty screen 1
