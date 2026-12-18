@@ -265,3 +265,51 @@ def test_generate_screens_reuses_existing_screens(
     # Replaced screens' bars must have been finalized: one bar window per
     # remaining screen, no leaks from reconfigure
     assert len(manager_nospawn.c.internal_windows()) == 2
+
+
+def test_reconfigure_screens_recovers_after_current_screen_is_removed(
+    manager_nospawn, minimal_conf_noscreen, monkeypatch
+):
+    minimal_conf_noscreen.groups = [config.Group("1"), config.Group("2"), config.Group("3")]
+    minimal_conf_noscreen.generate_screens = staticmethod(
+        lambda outputs: [Screen() for _ in outputs]
+    )
+
+    def outputs(self) -> list[Output]:
+        if getattr(self, "one_output", False):
+            return [Output("HEADLESS-2", None, None, None, ScreenRect(0, 0, 1280, 720))]
+        return [
+            Output("HEADLESS-2", None, None, None, ScreenRect(0, 0, 1280, 720)),
+            Output("HEADLESS-1", None, None, None, ScreenRect(1280, 0, 1280, 720)),
+        ]
+
+    monkeypatch.setattr(
+        f"libqtile.backend.{manager_nospawn.backend.name}.core.Core.get_output_info", outputs
+    )
+    manager_nospawn.start(minimal_conf_noscreen)
+    manager_nospawn.c.eval("self.focus_screen(1)")
+
+    # Remove the focused output, then move a group while the stale screen is
+    # still referenced. The next reconfiguration must recover that reference.
+    manager_nospawn.c.eval("setattr(self.core, 'one_output', True)")
+    manager_nospawn.c.reconfigure_screens()
+    manager_nospawn.c.eval("self.groups_map['3'].toscreen()")
+
+    # Restoring the output should create a valid current screen and keep the
+    # moved group attached to one of the live screens.
+    manager_nospawn.c.eval("setattr(self.core, 'one_output', False)")
+    manager_nospawn.c.reconfigure_screens()
+
+    assert (
+        manager_nospawn.c.eval(
+            "self.current_screen is self.screens[0] or self.current_screen is self.screens[1]"
+        )
+        == "True"
+    )
+    assert (
+        manager_nospawn.c.eval(
+            "self.groups_map['3'].screen is self.screens[0] or self.groups_map['3'].screen is self.screens[1]"
+        )
+        == "True"
+    )
+    assert manager_nospawn.c.eval("self.screens[0].group is not self.screens[1].group") == "True"
