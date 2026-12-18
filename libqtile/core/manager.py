@@ -521,6 +521,9 @@ class Qtile(CommandObject):
         if len(new_screens) == 0:
             new_screens.append(Screen())
 
+        if not any(screen is self.current_screen for screen in new_screens):
+            self.current_screen = new_screens[0]
+
         for screen in self.screens:
             if screen not in new_screens:
                 screen.finalize_gaps()
