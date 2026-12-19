@@ -452,6 +452,11 @@ class Qtile(CommandObject):
         # The placeholder Screen used when there are no outputs has no group.
         current_groups = [getattr(s, "group", None) for s in self.screens]
         output_info = self.get_output_info()
+        if not output_info and self.screens:
+            # All outputs are gone (e.g. lid closed with the dock unplugged). Keep
+            # the current screens until an output returns: a placeholder Screen has
+            # no group, so anything that touches current_group would fail.
+            return
         config_screens = self.get_screens_from_config(output_info)
         new_screens: list[Screen] = []
 
@@ -464,10 +469,11 @@ class Qtile(CommandObject):
                 scr = Screen()
             scr.output = info
 
-            if self.config.generate_screens is not None:
+            if self.config.generate_screens is not None or i >= len(config_screens):
                 # If an existing Screen represents the same output as a newly
-                # generated Screen (Screen.__eq__), keep that object but adopt
-                # the newly generated configuration.
+                # generated or created Screen (Screen.__eq__), keep that object but
+                # adopt the new configuration. Groups keep a reference to their
+                # Screen, so a fresh object would leave them pointing at a stale one.
                 for existing in self.screens:
                     if existing is scr:
                         break
@@ -531,7 +537,8 @@ class Qtile(CommandObject):
             )
 
         for screen in self.screens:
-            if screen not in new_screens:
+            # Identity: a removed Screen can still compare equal to a live one.
+            if not any(screen is s for s in new_screens):
                 screen.finalize_gaps()
 
         self.screens = new_screens
