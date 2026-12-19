@@ -289,10 +289,14 @@ def test_reconfigure_screens_recovers_after_current_screen_is_removed(
     manager_nospawn.start(minimal_conf_noscreen)
     manager_nospawn.c.eval("self.focus_screen(1)")
 
+    # Remove the focused output, then move a group while the stale screen is
+    # still referenced. The next reconfiguration must recover that reference.
     manager_nospawn.c.eval("setattr(self.core, 'one_output', True)")
     manager_nospawn.c.reconfigure_screens()
     manager_nospawn.c.eval("self.groups_map['3'].toscreen()")
 
+    # Restoring the output should create a valid current screen and keep the
+    # moved group attached to one of the live screens.
     manager_nospawn.c.eval("setattr(self.core, 'one_output', False)")
     manager_nospawn.c.reconfigure_screens()
 
