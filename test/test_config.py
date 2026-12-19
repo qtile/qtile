@@ -313,3 +313,98 @@ def test_reconfigure_screens_recovers_after_current_screen_is_removed(
         == "True"
     )
     assert manager_nospawn.c.eval("self.screens[0].group is not self.screens[1].group") == "True"
+
+
+def _two_outputs(self) -> list[Output]:
+    # Tests set self.core.outputs to "both", "second" or "none" to simulate
+    # monitors being unplugged.
+    first = Output("HEADLESS-2", None, None, None, ScreenRect(0, 0, 1280, 720))
+    second = Output("HEADLESS-1", None, None, None, ScreenRect(1280, 0, 1280, 720))
+    return {"both": [first, second], "second": [second], "none": []}[
+        getattr(self, "outputs", "both")
+    ]
+
+
+def test_reconfigure_screens_keeps_focus_on_recreated_screen(
+    manager_nospawn, minimal_conf_noscreen, monkeypatch
+):
+    # Without screens or generate_screens, every reconfigure creates new
+    # Screen objects. Focus must stay on the screen for the same output.
+    monkeypatch.setattr(
+        f"libqtile.backend.{manager_nospawn.backend.name}.core.Core.get_output_info",
+        _two_outputs,
+    )
+    manager_nospawn.start(minimal_conf_noscreen)
+    manager_nospawn.c.eval("self.focus_screen(1)")
+
+    manager_nospawn.c.reconfigure_screens()
+
+    assert manager_nospawn.c.eval("self.current_screen.index") == "1"
+
+
+def test_reconfigure_screens_hides_group_of_removed_static_screen(
+    manager_nospawn, minimal_conf_noscreen, monkeypatch
+):
+    minimal_conf_noscreen.groups = [config.Group("1"), config.Group("2"), config.Group("3")]
+    minimal_conf_noscreen.screens = [Screen(), Screen()]
+    monkeypatch.setattr(
+        f"libqtile.backend.{manager_nospawn.backend.name}.core.Core.get_output_info",
+        _two_outputs,
+    )
+    manager_nospawn.start(minimal_conf_noscreen)
+
+    # Unplug the first monitor. The stale Screen still compares equal to the
+    # live one (same output), so its group must be hidden by identity.
+    manager_nospawn.c.eval("setattr(self.core, 'outputs', 'second')")
+    manager_nospawn.c.reconfigure_screens()
+
+    assert manager_nospawn.c.eval("[g.name for g in self.groups if g.screen]") == "['1']"
+
+
+def test_reconfigure_screens_recovers_after_all_outputs_removed(
+    manager_nospawn, minimal_conf_noscreen, monkeypatch
+):
+    minimal_conf_noscreen.groups = [config.Group("1"), config.Group("2"), config.Group("3")]
+    minimal_conf_noscreen.generate_screens = staticmethod(
+        lambda outputs: [Screen() for _ in outputs]
+    )
+    monkeypatch.setattr(
+        f"libqtile.backend.{manager_nospawn.backend.name}.core.Core.get_output_info",
+        _two_outputs,
+    )
+    manager_nospawn.start(minimal_conf_noscreen)
+
+    # e.g. closing the lid with the dock unplugged, then plugging back in.
+    manager_nospawn.c.eval("setattr(self.core, 'outputs', 'none')")
+    manager_nospawn.c.reconfigure_screens()
+    manager_nospawn.c.eval("setattr(self.core, 'outputs', 'both')")
+    manager_nospawn.c.reconfigure_screens()
+
+    assert (
+        manager_nospawn.c.eval("all(getattr(s, 'group', None) for s in self.screens)") == "True"
+    )
+    assert manager_nospawn.c.eval("self.screens[0].group is not self.screens[1].group") == "True"
+
+
+def test_reconfigure_screens_fires_hooks_when_focus_moves(
+    manager_nospawn, minimal_conf_noscreen, monkeypatch
+):
+    minimal_conf_noscreen.generate_screens = staticmethod(
+        lambda outputs: [Screen() for _ in outputs]
+    )
+    monkeypatch.setattr(
+        f"libqtile.backend.{manager_nospawn.backend.name}.core.Core.get_output_info",
+        _two_outputs,
+    )
+    manager_nospawn.start(minimal_conf_noscreen)
+    manager_nospawn.c.eval(
+        "from libqtile import hook; self.screen_changes = []; "
+        "hook.subscribe.current_screen_change(lambda q=self: q.screen_changes.append(1))"
+    )
+
+    # Screen 0 (HEADLESS-2) is focused. Unplugging it moves focus to the
+    # remaining monitor.
+    manager_nospawn.c.eval("setattr(self.core, 'outputs', 'second')")
+    manager_nospawn.c.reconfigure_screens()
+
+    assert manager_nospawn.c.eval("len(self.screen_changes)") == "1"
