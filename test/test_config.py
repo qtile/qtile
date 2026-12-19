@@ -265,3 +265,175 @@ def test_generate_screens_reuses_existing_screens(
     # Replaced screens' bars must have been finalized: one bar window per
     # remaining screen, no leaks from reconfigure
     assert len(manager_nospawn.c.internal_windows()) == 2
+
+
+def test_reconfigure_screens_recovers_after_current_screen_is_removed(
+    manager_nospawn, minimal_conf_noscreen, monkeypatch
+):
+    minimal_conf_noscreen.groups = [config.Group("1"), config.Group("2"), config.Group("3")]
+    minimal_conf_noscreen.generate_screens = staticmethod(
+        lambda outputs: [Screen() for _ in outputs]
+    )
+
+    def outputs(self) -> list[Output]:
+        if getattr(self, "one_output", False):
+            return [Output("HEADLESS-2", None, None, None, ScreenRect(0, 0, 1280, 720))]
+        return [
+            Output("HEADLESS-2", None, None, None, ScreenRect(0, 0, 1280, 720)),
+            Output("HEADLESS-1", None, None, None, ScreenRect(1280, 0, 1280, 720)),
+        ]
+
+    monkeypatch.setattr(
+        f"libqtile.backend.{manager_nospawn.backend.name}.core.Core.get_output_info", outputs
+    )
+    manager_nospawn.start(minimal_conf_noscreen)
+    manager_nospawn.c.eval("self.focus_screen(1)")
+
+    # Remove the focused output, then move a group while the stale screen is
+    # still referenced. The next reconfiguration must recover that reference.
+    manager_nospawn.c.eval("setattr(self.core, 'one_output', True)")
+    manager_nospawn.c.reconfigure_screens()
+    manager_nospawn.c.eval("self.groups_map['3'].toscreen()")
+
+    # Restoring the output should create a valid current screen and keep the
+    # moved group attached to one of the live screens.
+    manager_nospawn.c.eval("setattr(self.core, 'one_output', False)")
+    manager_nospawn.c.reconfigure_screens()
+
+    assert (
+        manager_nospawn.c.eval(
+            "self.current_screen is self.screens[0] or self.current_screen is self.screens[1]"
+        )
+        == "True"
+    )
+    assert (
+        manager_nospawn.c.eval(
+            "self.groups_map['3'].screen is self.screens[0] or self.groups_map['3'].screen is self.screens[1]"
+        )
+        == "True"
+    )
+    assert manager_nospawn.c.eval("self.screens[0].group is not self.screens[1].group") == "True"
+
+
+def _two_outputs(self) -> list[Output]:
+    # Tests set self.core.outputs to "both", "second" or "none" to simulate
+    # monitors being unplugged.
+    first = Output("HEADLESS-2", None, None, None, ScreenRect(0, 0, 1280, 720))
+    second = Output("HEADLESS-1", None, None, None, ScreenRect(1280, 0, 1280, 720))
+    return {"both": [first, second], "second": [second], "none": []}[
+        getattr(self, "outputs", "both")
+    ]
+
+
+def test_reconfigure_screens_keeps_focus_on_recreated_screen(
+    manager_nospawn, minimal_conf_noscreen, monkeypatch
+):
+    # Without screens or generate_screens, every reconfigure creates new
+    # Screen objects. Focus must stay on the screen for the same output.
+    monkeypatch.setattr(
+        f"libqtile.backend.{manager_nospawn.backend.name}.core.Core.get_output_info",
+        _two_outputs,
+    )
+    manager_nospawn.start(minimal_conf_noscreen)
+    manager_nospawn.c.eval("self.focus_screen(1)")
+
+    manager_nospawn.c.reconfigure_screens()
+
+    assert manager_nospawn.c.eval("self.current_screen.index") == "1"
+
+
+def test_reconfigure_screens_hides_group_of_removed_static_screen(
+    manager_nospawn, minimal_conf_noscreen, monkeypatch
+):
+    minimal_conf_noscreen.groups = [config.Group("1"), config.Group("2"), config.Group("3")]
+    minimal_conf_noscreen.screens = [Screen(), Screen()]
+    monkeypatch.setattr(
+        f"libqtile.backend.{manager_nospawn.backend.name}.core.Core.get_output_info",
+        _two_outputs,
+    )
+    manager_nospawn.start(minimal_conf_noscreen)
+
+    # Unplug the first monitor. The stale Screen still compares equal to the
+    # live one (same output), so its group must be hidden by identity.
+    manager_nospawn.c.eval("setattr(self.core, 'outputs', 'second')")
+    manager_nospawn.c.reconfigure_screens()
+
+    assert manager_nospawn.c.eval("[g.name for g in self.groups if g.screen]") == "['1']"
+
+
+def test_reconfigure_screens_recovers_after_all_outputs_removed(
+    manager_nospawn, minimal_conf_noscreen, monkeypatch
+):
+    minimal_conf_noscreen.groups = [config.Group("1"), config.Group("2"), config.Group("3")]
+    minimal_conf_noscreen.generate_screens = staticmethod(
+        lambda outputs: [Screen() for _ in outputs]
+    )
+    monkeypatch.setattr(
+        f"libqtile.backend.{manager_nospawn.backend.name}.core.Core.get_output_info",
+        _two_outputs,
+    )
+    manager_nospawn.start(minimal_conf_noscreen)
+
+    # e.g. closing the lid with the dock unplugged, then plugging back in.
+    manager_nospawn.c.eval("setattr(self.core, 'outputs', 'none')")
+    manager_nospawn.c.reconfigure_screens()
+    # Key bindings and new windows still need a current group while no output
+    # is connected.
+    assert manager_nospawn.c.eval("self.current_group.name") == "1"
+    manager_nospawn.c.eval("setattr(self.core, 'outputs', 'both')")
+    manager_nospawn.c.reconfigure_screens()
+
+    assert (
+        manager_nospawn.c.eval("all(getattr(s, 'group', None) for s in self.screens)") == "True"
+    )
+    assert manager_nospawn.c.eval("self.screens[0].group is not self.screens[1].group") == "True"
+
+
+def test_reconfigure_screens_fires_hooks_when_focus_moves(
+    manager_nospawn, minimal_conf_noscreen, monkeypatch
+):
+    minimal_conf_noscreen.generate_screens = staticmethod(
+        lambda outputs: [Screen() for _ in outputs]
+    )
+    monkeypatch.setattr(
+        f"libqtile.backend.{manager_nospawn.backend.name}.core.Core.get_output_info",
+        _two_outputs,
+    )
+    manager_nospawn.start(minimal_conf_noscreen)
+    manager_nospawn.c.eval(
+        "from libqtile import hook; self.screen_changes = []; "
+        "hook.subscribe.current_screen_change(lambda q=self: q.screen_changes.append(1))"
+    )
+
+    # Screen 0 (HEADLESS-2) is focused. Unplugging it moves focus to the
+    # remaining monitor.
+    manager_nospawn.c.eval("setattr(self.core, 'outputs', 'second')")
+    manager_nospawn.c.reconfigure_screens()
+
+    assert manager_nospawn.c.eval("len(self.screen_changes)") == "1"
+
+
+def test_reconfigure_screens_keeps_group_on_unconfigured_output(
+    manager_nospawn, minimal_conf_noscreen, monkeypatch
+):
+    # One configured screen (as in the default config) and two monitors: the
+    # second monitor's Screen must survive a reconfigure, or its group is
+    # treated as stale and its windows are hidden.
+    minimal_conf_noscreen.groups = [config.Group("1"), config.Group("2"), config.Group("3")]
+    minimal_conf_noscreen.screens = [Screen()]
+    monkeypatch.setattr(
+        f"libqtile.backend.{manager_nospawn.backend.name}.core.Core.get_output_info",
+        _two_outputs,
+    )
+    manager_nospawn.start(minimal_conf_noscreen)
+    manager_nospawn.c.eval("self.focus_screen(1)")
+    proc = manager_nospawn.test_window("one")
+
+    manager_nospawn.c.reconfigure_screens()
+
+    assert manager_nospawn.c.eval("self.current_screen.index") == "1"
+    assert manager_nospawn.c.eval("self.screens[1].group.screen is self.screens[1]") == "True"
+    assert (
+        manager_nospawn.c.eval("self.windows_map[self.current_window.wid].is_visible()") == "True"
+    )
+    manager_nospawn.kill_window(proc)

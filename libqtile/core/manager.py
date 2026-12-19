@@ -449,8 +449,14 @@ class Qtile(CommandObject):
         return self.config.screens
 
     def _process_screens(self, reloading: bool = False) -> None:
-        current_groups = [s.group for s in self.screens]
+        # The placeholder Screen used when there are no outputs has no group.
+        current_groups = [getattr(s, "group", None) for s in self.screens]
         output_info = self.get_output_info()
+        if not output_info and self.screens:
+            # All outputs are gone (e.g. lid closed with the dock unplugged). Keep
+            # the current screens until an output returns: a placeholder Screen has
+            # no group, so anything that touches current_group would fail.
+            return
         config_screens = self.get_screens_from_config(output_info)
         new_screens: list[Screen] = []
 
@@ -463,10 +469,11 @@ class Qtile(CommandObject):
                 scr = Screen()
             scr.output = info
 
-            if self.config.generate_screens is not None:
+            if self.config.generate_screens is not None or i >= len(config_screens):
                 # If an existing Screen represents the same output as a newly
-                # generated Screen (Screen.__eq__), keep that object but adopt
-                # the newly generated configuration.
+                # generated or created Screen (Screen.__eq__), keep that object but
+                # adopt the new configuration. Groups keep a reference to their
+                # Screen, so a fresh object would leave them pointing at a stale one.
                 for existing in self.screens:
                     if existing is scr:
                         break
@@ -482,7 +489,7 @@ class Qtile(CommandObject):
             grp = None
             if i < len(current_groups):
                 grp = current_groups[i]
-            else:
+            if grp is None:
                 # We need to assign a new group
                 # Get an available group or create a new one
                 grp = self.get_available_group(i)
@@ -521,8 +528,17 @@ class Qtile(CommandObject):
         if len(new_screens) == 0:
             new_screens.append(Screen())
 
+        if not any(screen is self.current_screen for screen in new_screens):
+            # Screen objects may be recreated for the same output; keep focus on
+            # that output if it's still connected.
+            self.current_screen = next(
+                (screen for screen in new_screens if screen == self.current_screen),
+                new_screens[0],
+            )
+
         for screen in self.screens:
-            if screen not in new_screens:
+            # Identity: a removed Screen can still compare equal to a live one.
+            if not any(screen is s for s in new_screens):
                 screen.finalize_gaps()
 
         self.screens = new_screens
@@ -536,16 +552,23 @@ class Qtile(CommandObject):
         ignored; it is here in case this function is hooked directly to screen_change.
         """
         logger.info("Reconfiguring screens.")
+        old_output = self.current_screen.output
         self._process_screens()
 
         for group in self.groups:
             if group.screen:
-                if group.screen in self.screens:
+                # Compare by identity: a stale Screen can still compare equal
+                # (same output) to a live one after its monitor is removed.
+                if any(group.screen is screen for screen in self.screens):
                     group.layout_all()
                 else:
                     group.hide()
 
         self.core.update_output_areas()
+
+        if self.current_screen.output != old_output:
+            hook.fire("current_screen_change")
+            hook.fire("setgroup")
 
         hook.fire("screens_reconfigured")
 
