@@ -26,8 +26,27 @@ class DGroupsSpawnConfig(DGroupsConfig):
     ]
 
 
+class DGroupsLayoutOptsConfig(DGroupsConfig):
+    groups = [
+        libqtile.config.Group(
+            "a",
+            layout="monadtall",
+            layout_opts={"align": libqtile.layout.MonadTall._right},
+        ),
+        libqtile.config.Group(
+            "b",
+            layout="monadtall",
+            layout_opts={"align": lambda lo: setattr(lo, "align", lo._right)},
+        ),
+        libqtile.config.Group("c", layout="monadtall"),
+    ]
+
+
 dgroups_config = pytest.mark.parametrize("manager", [DGroupsConfig], indirect=True)
 dgroups_spawn_config = pytest.mark.parametrize("manager", [DGroupsSpawnConfig], indirect=True)
+dgroups_layout_opts_config = pytest.mark.parametrize(
+    "manager", [DGroupsLayoutOptsConfig], indirect=True
+)
 
 
 @dgroups_config
@@ -86,3 +105,23 @@ def test_dgroup_spawn_in_group(manager, backend_name):
     wait_for_window()
     assert not manager.c.group["a"].info()["windows"]
     assert manager.c.group["b"].info()["windows"]
+
+
+@dgroups_layout_opts_config
+@pytest.mark.parametrize(
+    "group,expected_x",
+    [
+        ("a", 0),  # layout_opts value applied: stack on the left
+        ("b", 0),  # layout_opts callable applied
+        ("c", None),  # no layout_opts: default (main pane on the left)
+    ],
+)
+def test_static_group_layout_opts(manager, group, expected_x):
+    manager.c.group[group].toscreen()
+    manager.test_window("one")
+    manager.test_window("two")
+    x = manager.c.window.info()["x"]
+    if expected_x is None:
+        assert x != 0
+    else:
+        assert x == expected_x

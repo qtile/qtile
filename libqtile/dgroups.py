@@ -38,6 +38,15 @@ def simple_key_binder(mod, keynames=None):
     return func
 
 
+def _apply_layout_opts(group, group_obj):
+    """Apply the ``layout_opts`` of a configured group to its current layout."""
+    for k, v in list(group.layout_opts.items()):
+        if isinstance(v, collections.abc.Callable):
+            v(group_obj.layout)
+        else:
+            setattr(group_obj.layout, k, v)
+
+
 class DGroups:
     """Dynamic Groups"""
 
@@ -88,13 +97,15 @@ class DGroups:
         rule = Rule(group.matches, group=group.name)
         self.rules.append(rule)
         if start:
-            self.qtile.add_group(
+            group_added = self.qtile.add_group(
                 group.name,
                 group.layout,
                 group.layouts,
                 group.label,
                 screen_affinity=group.screen_affinity,
             )
+            if group_added:
+                _apply_layout_opts(group, self.qtile.groups_map[group.name])
 
     def _setup_groups(self):
         def launch_app(app, group):
@@ -165,11 +176,7 @@ class DGroups:
                     group_obj = self.qtile.groups_map[rule.group]
                     group = self.groups_map.get(rule.group)
                     if group and group_added:
-                        for k, v in list(group.layout_opts.items()):
-                            if isinstance(v, collections.abc.Callable):
-                                v(group_obj.layout)
-                            else:
-                                setattr(group_obj.layout, k, v)
+                        _apply_layout_opts(group, group_obj)
                         affinity = group.screen_affinity
                         if affinity and len(self.qtile.screens) > affinity:
                             self.qtile.screens[affinity].set_group(group_obj)
