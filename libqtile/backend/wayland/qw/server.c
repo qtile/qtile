@@ -1659,7 +1659,6 @@ void qw_server_set_output_usable_area(struct qw_server *server, int x, int y, in
             output->area.y = dy;
             output->area.width = dwidth;
             output->area.height = dheight;
-            wlr_log(WLR_ERROR, "Area: %d x %d", dwidth, dheight);
             break;
         }
     }
