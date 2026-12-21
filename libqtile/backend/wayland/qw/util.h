@@ -41,4 +41,10 @@ struct qw_view *qw_view_from_wlr_surface(struct wlr_surface *surface, bool *is_l
 // wlr scene rects expect pre-multiplied RGBA values
 void qw_util_premultiply_rgba(const float rgba[4], float opacity, float out[4]);
 
+// Convert a logical box to buffer pixels at the given scale. Rounds outwards so
+// the result covers every pixel the box touches, clamped to the buffer of a
+// logical buffer_width x buffer_height view (whose scaled size is truncated).
+struct wlr_box qw_util_scale_box_outward(int x, int y, int width, int height, double scale,
+                                         int buffer_width, int buffer_height);
+
 #endif /* UTIL_H */
