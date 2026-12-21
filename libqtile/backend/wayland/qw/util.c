@@ -1,6 +1,7 @@
 #include "util.h"
 #include "server.h"
 #include "xdg-view.h"
+#include <math.h>
 #include <string.h>
 #include <wlr/config.h>
 #include <wlr/types/wlr_foreign_toplevel_management_v1.h>
@@ -167,4 +168,19 @@ void qw_util_premultiply_rgba(const float rgba[4], float opacity, float out[4]) 
     out[1] = rgba[1] * alpha;
     out[2] = rgba[2] * alpha;
     out[3] = alpha;
+}
+
+struct wlr_box qw_util_scale_box_outward(int x, int y, int width, int height, double scale,
+                                         int buffer_width, int buffer_height) {
+    int x0 = (int)floor(x * scale);
+    int y0 = (int)floor(y * scale);
+    int x1 = (int)ceil((x + width) * scale);
+    int y1 = (int)ceil((y + height) * scale);
+    int max_x = (int)(buffer_width * scale);
+    int max_y = (int)(buffer_height * scale);
+    if (x1 > max_x)
+        x1 = max_x;
+    if (y1 > max_y)
+        y1 = max_y;
+    return (struct wlr_box){.x = x0, .y = y0, .width = x1 - x0, .height = y1 - y0};
 }
