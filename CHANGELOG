@@ -1,4 +1,8 @@
 Qtile x.xx.x, released xxxx-xx-xx:
+    * features
+    * bugfixes
+
+Qtile 0.38.0, released 2026-12-21:
     !!! config breakage/changes !!!
       - x11_drag_polling_rate renamed drag_polling_rate. Migration provided
     !!! Breaking changes !!!
