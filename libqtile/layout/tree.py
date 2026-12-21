@@ -362,6 +362,7 @@ class TreeTab(Layout):
         c = Layout.clone(self, group)
         c._focused = None
         c._panel = None
+        c._nodes = {}
         c._tree = Root(self.sections)
         return c
 

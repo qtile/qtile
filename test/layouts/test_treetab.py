@@ -152,3 +152,20 @@ def test_sort_windows(manager):
         'Odd': [['101'], ['103']]
     }
     """
+
+
+@treetab_config
+def test_clients_not_shared_between_groups(manager):
+    # Each group gets its own clone of the layout; clients added to one
+    # group must not show up in the TreeTab of another group.
+    manager.test_window("one")
+    manager.test_window("two")
+    assert manager.c.layout.info()["clients"] == ["one", "two"]
+
+    manager.c.group["b"].toscreen()
+    assert manager.c.layout.info()["clients"] == []
+    manager.test_window("three")
+    assert manager.c.layout.info()["clients"] == ["three"]
+
+    manager.c.group["a"].toscreen()
+    assert manager.c.layout.info()["clients"] == ["one", "two"]
