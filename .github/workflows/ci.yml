@@ -58,7 +58,7 @@ jobs:
             matrix:
                 python-version: ['3.14']
         steps:
-            - uses: actions/checkout@v6
+            - uses: actions/checkout@v7
             - name: Build base Docker image
               run: |
                 docker buildx build -t qtile-ci .
@@ -104,7 +104,7 @@ jobs:
                 exit $(($asan_failed || $lsan_failed))
             - name: Upload ASan log files
               if: always()
-              uses: actions/upload-artifact@v4
+              uses: actions/upload-artifact@v7
               with:
                 name: asan-log
                 path: |

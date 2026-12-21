@@ -106,25 +106,25 @@ jobs:
           WLROOTS_URL: https://gitlab.freedesktop.org/wlroots/wlroots/-/archive/${{ env.wlroots-version }}/wlroots-${{ env.wlroots-version }}.tar.gz
       - name: Install meson
         run: |
-          pip3 install meson
+          pipx install meson
       - name: Build wayland
         working-directory: wayland-${{ env.wayland-version }}
         run: |
-          meson build --prefix=/usr -Ddocumentation=false
+          meson setup build --prefix=/usr -Ddocumentation=false
           ninja -C build
           DESTDIR=~/wayland ninja -C build install
           ninja -C build install
       - name: Build wayland-protocols
         working-directory: wayland-protocols-${{ env.wayland-protocols-version }}
         run: |
-          meson build --prefix=/usr
+          meson setup build --prefix=/usr
           ninja -C build
           DESTDIR=~/wayland ninja -C build install
           ninja -C build install
       - name: Build xkbcommon
         working-directory: libxkbcommon-xkbcommon-${{ env.xkbcommon-version }}
         run: |
-          meson build --prefix=/usr -Denable-x11=false -Dxkb-config-root=/usr/share/X11/xkb -Dx-locale-root=/usr/share/X11/locale
+          meson setup build --prefix=/usr -Denable-x11=false -Dxkb-config-root=/usr/share/X11/xkb -Dx-locale-root=/usr/share/X11/locale
           ninja -C build
           DESTDIR=~/wayland ninja -C build install
           ninja -C build install
@@ -145,55 +145,55 @@ jobs:
       - name: Build libdrm
         working-directory: libdrm-libdrm-${{ env.libdrm-version }}
         run: |
-          meson build --prefix=/usr
+          meson setup build --prefix=/usr
           ninja -C build
           DESTDIR=~/wayland ninja -C build install
           ninja -C build install
       - name: Build seatd
         working-directory: seatd-${{ env.seatd-version }}
         run: |
-          meson build --prefix=/usr
+          meson setup build --prefix=/usr
           ninja -C build
           DESTDIR=~/wayland ninja -C build install
           ninja -C build install
       - name: Build pixman
         working-directory: pixman-pixman-${{ env.pixman-version }}
         run: |
-          meson build --prefix=/usr
+          meson setup build --prefix=/usr
           ninja -C build
           DESTDIR=~/wayland ninja -C build install
           ninja -C build install
       - name: Build inputproto
         working-directory: xorgproto-xorgproto-${{ env.inputproto-version }}
         run: |
-          meson build --prefix=/usr
+          meson setup build --prefix=/usr
           ninja -C build
           DESTDIR=~/wayland ninja -C build install
           ninja -C build install
       - name: Build libxcvt
         working-directory: libxcvt-libxcvt-${{ env.xcvt-version }}
         run: |
-          meson build --prefix=/usr
+          meson setup build --prefix=/usr
           ninja -C build
           DESTDIR=~/wayland ninja -C build install
           ninja -C build install
       - name: Build xwayland
         working-directory: xserver-xwayland-${{ env.xwayland-version }}
         run: |
-          meson build --prefix=/usr
+          meson setup build --prefix=/usr
           ninja -C build
           DESTDIR=~/wayland ninja -C build install
           ninja -C build install
       - name: Build wlroots
         working-directory: wlroots-${{ env.wlroots-version }}
         run: |
-          meson build --prefix=/usr -Dxwayland=enabled
+          meson setup build --prefix=/usr -Dxwayland=enabled
           ninja -C build
           DESTDIR=~/wayland ninja -C build install
       - name: Create artifact
         run: tar czf ~/wayland.tar.gz -C ${HOME}/wayland/ .
       - name: Upload built libraries
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: wayland
           path: ~/wayland.tar.gz
@@ -224,12 +224,12 @@ jobs:
           xcb-util-renderutil \
           xcb-util-wm-devel
       - name: Download wayland libraries
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: wayland
       - name: Unpack wayland artifact
         run: tar xf wayland.tar.gz -C /
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - name: Mark workspace as safe for git
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - name: Set environment variables
@@ -247,7 +247,7 @@ jobs:
           auditwheel show dist/qtile-*.whl
           auditwheel repair --plat manylinux_2_34_x86_64 -w output_wheels dist/qtile-*.whl
       - name: Upload wheels
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: wheels-${{ matrix.python-version }}
           path: output_wheels/qtile*.whl
@@ -261,16 +261,16 @@ jobs:
     steps:
       - name: Download wheels
         if: ${{ matrix.manual-version == '' }}
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: wheels-cp${{ matrix.python-version }}
       - name: Download wheels (manual)
         if: ${{ matrix.manual-version != '' }}
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: wheels-${{ matrix.manual-version }}
       - name: Setup Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python-version }}
       - name: Install wheel
@@ -286,7 +286,7 @@ jobs:
     steps:
       - name: Install dependencies
         run: dnf install -y cairo-devel libffi-devel
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - name: Mark workspace as safe for git
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - name: Set environment variables
@@ -301,7 +301,7 @@ jobs:
           python -m pip install build
           python -m build --sdist .
       - name: Upload source
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: source
           path: dist/*.tar.gz
@@ -315,13 +315,13 @@ jobs:
     steps:
       - name: Download wheels
         if: ${{ matrix.manual-version == '' }}
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: wheels-cp${{ matrix.python-version }}
           path: dist/
       - name: Download wheels (manual)
         if: ${{ matrix.manual-version != '' }}
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: wheels-${{ matrix.manual-version }}
           path: dist/
@@ -342,7 +342,7 @@ jobs:
       python-version: "cp3.13"
     steps:
       - name: Download source
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: source
           path: dist/
