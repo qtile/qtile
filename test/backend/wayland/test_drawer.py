@@ -1,3 +1,4 @@
+import math
 from copy import copy
 from unittest.mock import Mock
 
@@ -134,3 +135,33 @@ def test_draw_image_does_not_mutate_resources(svg_img, rgba_pixel_data, drawer):
     # draw_image should not mutate the original's resources
     assert svg_img._resources[0].width == original_resource_width
     assert svg_img._resources[0].height == original_resource_height
+
+
+@pytest.mark.parametrize("output_scale", [1, 1.5, 1.25, 2])
+def test_adjacent_draws_tile_whole_pixels(output_scale, monkeypatch):
+    """Two opaque widgets meeting at an odd logical x leave no partly covered pixel."""
+    width, height, split = 21, 5, 7  # logical sizes; 7 * 1.5 = 10.5 falls inside a pixel
+    buf_width = int(width * output_scale)
+    buf_height = int(height * output_scale)
+    image_surface = cairocffi.ImageSurface(cairocffi.FORMAT_ARGB32, buf_width, buf_height)
+    d = FakeDrawer(image_surface, output_scale, monkeypatch)
+    d._win.width = width
+    d._win.height = height
+    d.width = width
+    d.height = height
+
+    d.clear("#ff0000")
+    d._draw(offsetx=0, width=split)
+    d.clear("#0000ff")
+    d._draw(offsetx=split, width=width - split)
+
+    image_surface.flush()
+    data = image_surface.get_data()
+    stride = image_surface.get_stride()
+    edge = math.floor(split * output_scale + 0.5)
+    for y in range(buf_height):
+        for x in range(buf_width):
+            b, g, r, a = data[y * stride + 4 * x : y * stride + 4 * x + 4]
+            assert a == 255, f"pixel ({x}, {y}) is partly transparent"
+            expected = (255, 0, 0) if x < edge else (0, 0, 255)
+            assert (r, g, b) == expected, f"pixel ({x}, {y}) mixes both widgets"
