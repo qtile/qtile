@@ -1,6 +1,7 @@
 Qtile x.xx.x, released xxxx-xx-xx:
     * features
     * bugfixes
+      - TreeTab: clients no longer leak into the layout of other groups
 
 Qtile 0.38.0, released 2026-12-21:
     !!! config breakage/changes !!!
