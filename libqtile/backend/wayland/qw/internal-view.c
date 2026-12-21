@@ -5,6 +5,7 @@
 #include "server.h"
 #include "util.h"
 #include "view.h"
+#include <math.h>
 #include <stdlib.h>
 #include <wlr/util/log.h>
 
@@ -47,10 +48,22 @@ void qw_internal_view_set_buffer_with_damage(struct qw_internal_view *view, int 
         return;
     }
 
-    // Initialize a pixman region covering the damage rectangle
+    // Initialize a pixman region covering the damage rectangle. With a fractional
+    // scale the logical edges can fall inside a buffer pixel, so round the start
+    // down and the end up.
+    int x0 = (int)floor(x * view->scale);
+    int y0 = (int)floor(y * view->scale);
+    int x1 = (int)ceil((x + width) * view->scale);
+    int y1 = (int)ceil((y + height) * view->scale);
+    // Stay inside the buffer, whose size is truncated in qw_internal_view_buffer_new.
+    int buf_w = (int)(view->base.width * view->scale);
+    int buf_h = (int)(view->base.height * view->scale);
+    if (x1 > buf_w)
+        x1 = buf_w;
+    if (y1 > buf_h)
+        y1 = buf_h;
     pixman_region32_t region;
-    pixman_region32_init_rect(&region, (int)(x * view->scale), (int)(y * view->scale),
-                              (int)(width * view->scale), (int)(height * view->scale));
+    pixman_region32_init_rect(&region, x0, y0, x1 - x0, y1 - y0);
 
     wlr_scene_buffer_set_buffer_with_damage(view->scene_buffer, view->buffer, &region);
     wlr_scene_buffer_set_dest_size(view->scene_buffer, view->base.width, view->base.height);
