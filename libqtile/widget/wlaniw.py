@@ -117,7 +117,7 @@ class WlanIw(GenPollCommand):
         (
             "disconnected_message",
             "Disconnected",
-            "String to show when the wlan is diconnected.",
+            "String to show when the wlan is disconnected.",
         ),
         (
             "ethernet_message_format",

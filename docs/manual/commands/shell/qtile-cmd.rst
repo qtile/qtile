@@ -130,7 +130,7 @@ Output of ``qtile cmd-obj -o root``
     -o root -f info                    Set log level to INFO
     -o root -f internal_windows        Return info for each internal window (bars, for example)
     -o root -f items                 * Returns a list of contained items for the specified name
-    -o root -f list_widgets            List of all addressible widget names
+    -o root -f list_widgets            List of all addressable widget names
     -o root -f next_layout           * Switch to the next layout.
     -o root -f next_screen             Move to next screen
     -o root -f next_urgent             Focus next window with urgent hint

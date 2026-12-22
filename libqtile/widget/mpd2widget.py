@@ -102,7 +102,7 @@ class Mpd2(base.BackgroundPoll):
             ``play_status`` is a string from ``play_states`` dict
 
             Note that the ``time`` property of the song renamed to ``fulltime``
-            to prevent conflicts with status information during formating.
+            to prevent conflicts with status information during formatting.
 
     idle_format:
         format string to display status when no song is in queue.

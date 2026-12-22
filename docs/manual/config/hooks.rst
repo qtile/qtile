@@ -92,4 +92,4 @@ Transient hooks
 ---------------
 
 Transient hooks can be created by having the hooked function return ``True``. This
-will automtically unsubscribe the hook after is has been run.
+will automatically unsubscribe the hook after is has been run.

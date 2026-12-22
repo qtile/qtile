@@ -1301,7 +1301,7 @@ class Qtile(CommandObject):
 
     @expose_command()
     def list_widgets(self) -> list[str]:
-        """List of all addressible widget names"""
+        """List of all addressable widget names"""
         return list(self.widgets_map.keys())
 
     @expose_command()
@@ -1463,7 +1463,7 @@ class Qtile(CommandObject):
 
         if len(env) == 0:
             env = os.environ.copy()
-            # if qtile was installed in a virutal env, we don't
+            # if qtile was installed in a virtual env, we don't
             # necessarily want to propagate that to children
             # applications, since it may change e.g. the behavior
             # of shells that spawn python applications
@@ -1518,7 +1518,7 @@ class Qtile(CommandObject):
                     rule_args = {"group": group, "one_time": True}
                     self.add_rule(match_args=match_args, rule_args=rule_args)
 
-                    # Tell child process it can now spawn main proces as rule has been added
+                    # Tell child process it can now spawn main process as rule has been added
                     parent_sock.send(b"OK")
 
                     parent_sock.close()

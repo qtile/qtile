@@ -5,7 +5,7 @@ from libqtile.widget import base
 class _CrashMe(base._TextBox):
     """A developer widget to force a crash in qtile
 
-    Pressing left mouse button causes a zero divison error.  Pressing the right
+    Pressing left mouse button causes a zero division error.  Pressing the right
     mouse button causes a cairo draw error.
 
     Parameters

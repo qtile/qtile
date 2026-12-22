@@ -143,7 +143,7 @@ class Client:
     def send(self, msg: Any) -> Any:
         """Send the message and return the response from the server
 
-        If any exception is raised by the server, that will propogate out of
+        If any exception is raised by the server, that will propagate out of
         this call.
         """
         return asyncio.run(self.async_send(msg))

@@ -131,7 +131,7 @@ command graph, and traversal is done by creating a new command client starting
 from the new node.  When a command is executed against a node, that command is
 dispatched to the held command interface.  The key decision here is how to
 perform the traversal.  The command client exists in two different flavors: the
-standard ``CommandClient`` which is useful for handling more programatic
+standard ``CommandClient`` which is useful for handling more programmatic
 traversal of the graph, calling methods to traverse the graph, and the
 ``InteractiveCommandClient`` which behaves more like a standard Python object,
 traversing by accessing properties and performing key lookups.

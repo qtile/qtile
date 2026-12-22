@@ -121,7 +121,7 @@ class WidgetBox(base._TextBox):
             index += 1
 
         if self.box_is_open:
-            # Need to reverse list as widgets get added in front of eachother.
+            # Need to reverse list as widgets get added in front of each other.
             for widget in self.widgets[::-1]:
                 # enable drawing again
                 widget.drawer.enable()

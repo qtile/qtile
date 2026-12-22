@@ -152,7 +152,7 @@ Screen functions
     * - function
       - description
     * - ``lazy.screen.set_wallpaper(path, mode=None)``
-      - Set the wallpaper to the specificied image. Possible modes: ``None`` no resizing,
+      - Set the wallpaper to the specified image. Possible modes: ``None`` no resizing,
         ``'fill'`` centre and resize to fill screen, ``'stretch'`` stretch to fill screen.
 
 ScratchPad DropDown functions

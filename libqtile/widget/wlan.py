@@ -37,7 +37,7 @@ class Wlan(base.InLoopPollText):
             "The ethernet interface to monitor, NOTE: If you do not have a wlan device in your system, ethernet functionality will not work, use the Net widget instead",
         ),
         ("update_interval", 1, "The update interval."),
-        ("disconnected_message", "Disconnected", "String to show when the wlan is diconnected."),
+        ("disconnected_message", "Disconnected", "String to show when the wlan is disconnected."),
         (
             "ethernet_message_format",
             "eth",

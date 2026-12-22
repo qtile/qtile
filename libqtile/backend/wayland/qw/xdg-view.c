@@ -452,7 +452,7 @@ static void qw_xdg_view_handle_set_title(struct wl_listener *listener, void *dat
     if (xdg_view->base.ftl_handle != NULL && xdg_view->base.title != NULL) {
         wlr_foreign_toplevel_handle_v1_set_title(xdg_view->base.ftl_handle, xdg_view->base.title);
     }
-    // callback is not intialised until qtile window is initialised
+    // callback is not initialised until qtile window is initialised
     if (xdg_view->base.set_title_cb && xdg_view->base.title) {
         xdg_view->base.set_title_cb(xdg_view->base.title, xdg_view->base.cb_data);
     }
@@ -466,7 +466,7 @@ static void qw_xdg_view_handle_set_app_id(struct wl_listener *listener, void *da
     if (xdg_view->base.ftl_handle != NULL && xdg_view->base.app_id != NULL) {
         wlr_foreign_toplevel_handle_v1_set_app_id(xdg_view->base.ftl_handle, xdg_view->base.app_id);
     }
-    // callback is not intialised until qtile window is initialised
+    // callback is not initialised until qtile window is initialised
     if (xdg_view->base.set_app_id_cb && xdg_view->base.app_id) {
         xdg_view->base.set_app_id_cb(xdg_view->base.app_id, xdg_view->base.cb_data);
     }
