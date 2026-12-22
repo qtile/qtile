@@ -62,9 +62,6 @@ jobs:
             - name: Build base Docker image
               run: |
                 docker buildx build -t qtile-ci .
-            - name: Build ASan Docker image
-              run: |
-                docker buildx build -f ./Dockerfile.asan -t qtile-ci .
             - name: Run tests under ASan
               run: |
                 make asan-ci-check
