@@ -182,43 +182,36 @@ def test_fullscreen_above_bar(xmanager):
 @manager_config
 def test_default_float_hints(xmanager, conn):
     xmanager.c.next_layout()
-    w = None
+    w = conn.create_window(5, 5, 10, 10)
 
-    def size_hints():
-        nonlocal w
-        w = conn.create_window(5, 5, 10, 10)
-
-        # set the size hints
-        hints = [0] * 18
-        hints[0] = xcbq.NormalHintsFlags["PMinSize"] | xcbq.NormalHintsFlags["PMaxSize"]
-        hints[5] = hints[6] = hints[7] = hints[8] = 10
-        w.set_property("WM_NORMAL_HINTS", hints, type="WM_SIZE_HINTS", format=32)
-        w.map()
-        conn.xsync()
+    # set the size hints
+    hints = [0] * 18
+    hints[0] = xcbq.NormalHintsFlags["PMinSize"] | xcbq.NormalHintsFlags["PMaxSize"]
+    hints[5] = hints[6] = hints[7] = hints[8] = 10
+    w.set_property("WM_NORMAL_HINTS", hints, type="WM_SIZE_HINTS", format=32)
+    w.map()
+    conn.xsync()
 
     try:
-        xmanager.create_window(size_hints)
+        xmanager.backend.wait_for_xid(w.wid)
         assert xmanager.c.window.info()["floating"] is True
     finally:
         w.kill_client()
 
-    w = None
     conn = xcbq.Connection(xmanager.display)
 
-    def size_hints():
-        nonlocal w
-        w = conn.create_window(5, 5, 10, 10)
+    w = conn.create_window(5, 5, 10, 10)
 
-        # set the aspect hints
-        hints = [0] * 18
-        hints[0] = xcbq.NormalHintsFlags["PAspect"]
-        hints[11] = hints[12] = hints[13] = hints[14] = 1
-        w.set_property("WM_NORMAL_HINTS", hints, type="WM_SIZE_HINTS", format=32)
-        w.map()
-        conn.conn.flush()
+    # set the aspect hints
+    hints = [0] * 18
+    hints[0] = xcbq.NormalHintsFlags["PAspect"]
+    hints[11] = hints[12] = hints[13] = hints[14] = 1
+    w.set_property("WM_NORMAL_HINTS", hints, type="WM_SIZE_HINTS", format=32)
+    w.map()
+    conn.conn.flush()
 
     try:
-        xmanager.create_window(size_hints)
+        xmanager.backend.wait_for_xid(w.wid)
         assert xmanager.c.window.info()["floating"] is True
         info = xmanager.c.window.info()
         assert info["width"] == 10
@@ -239,22 +232,18 @@ def test_default_float_hints(xmanager, conn):
 
 @manager_config
 def test_user_position(xmanager, conn):
-    w = None
-
-    def user_position_window():
-        nonlocal w
-        w = conn.create_window(5, 5, 10, 10)
-        # xmanager config automatically floats "float"
-        w.set_property("WM_CLASS", "float", type="STRING", format=8)
-        # set the user specified position flag
-        hints = [0] * 18
-        hints[0] = xcbq.NormalHintsFlags["USPosition"]
-        w.set_property("WM_NORMAL_HINTS", hints, type="WM_SIZE_HINTS", format=32)
-        w.map()
-        conn.conn.flush()
+    w = conn.create_window(5, 5, 10, 10)
+    # xmanager config automatically floats "float"
+    w.set_property("WM_CLASS", "float", type="STRING", format=8)
+    # set the user specified position flag
+    hints = [0] * 18
+    hints[0] = xcbq.NormalHintsFlags["USPosition"]
+    w.set_property("WM_NORMAL_HINTS", hints, type="WM_SIZE_HINTS", format=32)
+    w.map()
+    conn.conn.flush()
 
     try:
-        xmanager.create_window(user_position_window)
+        xmanager.backend.wait_for_xid(w.wid)
         assert xmanager.c.window.info()["floating"] is True
         assert xmanager.c.window.info()["x"] == 5
         assert xmanager.c.window.info()["y"] == 5
@@ -285,37 +274,33 @@ def wait_for_focus_events(conn):
 
 @manager_config
 def test_only_one_focus(xmanager, conn):
-    w = None
+    w = conn.create_window(5, 5, 10, 10)
+    w.set_attribute(eventmask=xcffib.xproto.EventMask.FocusChange)
+    # xmanager config automatically floats "float"
+    w.set_property("WM_CLASS", "float", type="STRING", format=8)
 
-    def both_wm_take_focus_and_input_hint():
-        nonlocal w
-        w = conn.create_window(5, 5, 10, 10)
-        w.set_attribute(eventmask=xcffib.xproto.EventMask.FocusChange)
-        # xmanager config automatically floats "float"
-        w.set_property("WM_CLASS", "float", type="STRING", format=8)
+    # set both the input hit
+    hints = [0] * 14
+    hints[0] = xcbq.HintsFlags["InputHint"]
+    hints[1] = 1  # set hints to 1, i.e. we want them
+    w.set_property("WM_HINTS", hints, type="WM_HINTS", format=32)
 
-        # set both the input hit
-        hints = [0] * 14
-        hints[0] = xcbq.HintsFlags["InputHint"]
-        hints[1] = 1  # set hints to 1, i.e. we want them
-        w.set_property("WM_HINTS", hints, type="WM_HINTS", format=32)
+    # and add the WM_PROTOCOLS protocol WM_TAKE_FOCUS
+    conn.conn.core.ChangePropertyChecked(
+        xcffib.xproto.PropMode.Append,
+        w.wid,
+        conn.atoms["WM_PROTOCOLS"],
+        conn.atoms["ATOM"],
+        32,
+        1,
+        [conn.atoms["WM_TAKE_FOCUS"]],
+    ).check()
 
-        # and add the WM_PROTOCOLS protocol WM_TAKE_FOCUS
-        conn.conn.core.ChangePropertyChecked(
-            xcffib.xproto.PropMode.Append,
-            w.wid,
-            conn.atoms["WM_PROTOCOLS"],
-            conn.atoms["ATOM"],
-            32,
-            1,
-            [conn.atoms["WM_TAKE_FOCUS"]],
-        ).check()
-
-        w.map()
-        conn.conn.flush()
+    w.map()
+    conn.conn.flush()
 
     try:
-        xmanager.create_window(both_wm_take_focus_and_input_hint)
+        xmanager.backend.wait_for_xid(w.wid)
         assert xmanager.c.window.info()["floating"] is True
         got_take_focus, got_focus_in = wait_for_focus_events(conn)
         assert not got_take_focus
@@ -326,36 +311,32 @@ def test_only_one_focus(xmanager, conn):
 
 @manager_config
 def test_only_wm_protocols_focus(xmanager, conn):
-    w = None
+    w = conn.create_window(5, 5, 10, 10)
+    w.set_attribute(eventmask=xcffib.xproto.EventMask.FocusChange)
+    # xmanager config automatically floats "float"
+    w.set_property("WM_CLASS", "float", type="STRING", format=8)
 
-    def only_wm_protocols_focus():
-        nonlocal w
-        w = conn.create_window(5, 5, 10, 10)
-        w.set_attribute(eventmask=xcffib.xproto.EventMask.FocusChange)
-        # xmanager config automatically floats "float"
-        w.set_property("WM_CLASS", "float", type="STRING", format=8)
+    hints = [0] * 14
+    hints[0] = xcbq.HintsFlags["InputHint"]
+    hints[1] = 0  # set hints to 0, i.e. we don't want them
+    w.set_property("WM_HINTS", hints, type="WM_HINTS", format=32)
 
-        hints = [0] * 14
-        hints[0] = xcbq.HintsFlags["InputHint"]
-        hints[1] = 0  # set hints to 0, i.e. we don't want them
-        w.set_property("WM_HINTS", hints, type="WM_HINTS", format=32)
+    # add the WM_PROTOCOLS protocol WM_TAKE_FOCUS
+    conn.conn.core.ChangePropertyChecked(
+        xcffib.xproto.PropMode.Append,
+        w.wid,
+        conn.atoms["WM_PROTOCOLS"],
+        conn.atoms["ATOM"],
+        32,
+        1,
+        [conn.atoms["WM_TAKE_FOCUS"]],
+    ).check()
 
-        # add the WM_PROTOCOLS protocol WM_TAKE_FOCUS
-        conn.conn.core.ChangePropertyChecked(
-            xcffib.xproto.PropMode.Append,
-            w.wid,
-            conn.atoms["WM_PROTOCOLS"],
-            conn.atoms["ATOM"],
-            32,
-            1,
-            [conn.atoms["WM_TAKE_FOCUS"]],
-        ).check()
-
-        w.map()
-        conn.conn.flush()
+    w.map()
+    conn.conn.flush()
 
     try:
-        xmanager.create_window(only_wm_protocols_focus)
+        xmanager.backend.wait_for_xid(w.wid)
         assert xmanager.c.window.info()["floating"] is True
         got_take_focus, got_focus_in = wait_for_focus_events(conn)
         assert got_take_focus
@@ -366,26 +347,22 @@ def test_only_wm_protocols_focus(xmanager, conn):
 
 @manager_config
 def test_only_input_hint_focus(xmanager, conn):
-    w = None
+    w = conn.create_window(5, 5, 10, 10)
+    w.set_attribute(eventmask=xcffib.xproto.EventMask.FocusChange)
+    # xmanager config automatically floats "float"
+    w.set_property("WM_CLASS", "float", type="STRING", format=8)
 
-    def only_input_hint():
-        nonlocal w
-        w = conn.create_window(5, 5, 10, 10)
-        w.set_attribute(eventmask=xcffib.xproto.EventMask.FocusChange)
-        # xmanager config automatically floats "float"
-        w.set_property("WM_CLASS", "float", type="STRING", format=8)
+    # set the input hint
+    hints = [0] * 14
+    hints[0] = xcbq.HintsFlags["InputHint"]
+    hints[1] = 1  # set hints to 1, i.e. we want them
+    w.set_property("WM_HINTS", hints, type="WM_HINTS", format=32)
 
-        # set the input hint
-        hints = [0] * 14
-        hints[0] = xcbq.HintsFlags["InputHint"]
-        hints[1] = 1  # set hints to 1, i.e. we want them
-        w.set_property("WM_HINTS", hints, type="WM_HINTS", format=32)
-
-        w.map()
-        conn.conn.flush()
+    w.map()
+    conn.conn.flush()
 
     try:
-        xmanager.create_window(only_input_hint)
+        xmanager.backend.wait_for_xid(w.wid)
         assert xmanager.c.window.info()["floating"] is True
         got_take_focus, got_focus_in = wait_for_focus_events(conn)
         assert not got_take_focus
@@ -396,23 +373,19 @@ def test_only_input_hint_focus(xmanager, conn):
 
 @manager_config
 def test_no_focus(xmanager, conn):
-    w = None
+    w = conn.create_window(5, 5, 10, 10)
+    w.set_attribute(eventmask=xcffib.xproto.EventMask.FocusChange)
+    # xmanager config automatically floats "float"
+    w.set_property("WM_CLASS", "float", type="STRING", format=8)
 
-    def no_focus():
-        nonlocal w
-        w = conn.create_window(5, 5, 10, 10)
-        w.set_attribute(eventmask=xcffib.xproto.EventMask.FocusChange)
-        # xmanager config automatically floats "float"
-        w.set_property("WM_CLASS", "float", type="STRING", format=8)
-
-        hints = [0] * 14
-        hints[0] = xcbq.HintsFlags["InputHint"]
-        w.set_property("WM_HINTS", hints, type="WM_HINTS", format=32)
-        w.map()
-        conn.conn.flush()
+    hints = [0] * 14
+    hints[0] = xcbq.HintsFlags["InputHint"]
+    w.set_property("WM_HINTS", hints, type="WM_HINTS", format=32)
+    w.map()
+    conn.conn.flush()
 
     try:
-        xmanager.create_window(no_focus)
+        xmanager.backend.wait_for_xid(w.wid)
         assert xmanager.c.window.info()["floating"] is True
         got_take_focus, got_focus_in = wait_for_focus_events(conn)
         assert not got_take_focus
@@ -423,16 +396,12 @@ def test_no_focus(xmanager, conn):
 
 @manager_config
 def test_hints_setting_unsetting(xmanager, conn):
-    w = None
-
-    def no_input_hint():
-        nonlocal w
-        w = conn.create_window(5, 5, 10, 10)
-        w.map()
-        conn.conn.flush()
+    w = conn.create_window(5, 5, 10, 10)
+    w.map()
+    conn.conn.flush()
 
     try:
-        xmanager.create_window(no_input_hint)
+        xmanager.backend.wait_for_xid(w.wid)
         # We default the input hint to true since some non-trivial number of
         # windows don't set it, and most of them want focus. The spec allows
         # WMs to assume "convenient" values.
@@ -471,26 +440,13 @@ def test_hints_setting_unsetting(xmanager, conn):
 def test_strut_handling(xmanager, conn):
     w = []
 
-    def has_struts():
-        nonlocal w
-        w.append(conn.create_window(0, 0, 10, 10))
-        w[-1].set_property("_NET_WM_STRUT_PARTIAL", [0, 0, 0, 10, 0, 0, 0, 0, 0, 0, 0, 800])
-        w[-1].map()
+    def map_strut_window(x, strut):
+        win = conn.create_window(x, 0, 10, 10)
+        w.append(win)
+        win.set_property("_NET_WM_STRUT_PARTIAL", strut)
+        win.map()
         conn.conn.flush()
-
-    def with_gaps_left():
-        nonlocal w
-        w.append(conn.create_window(800, 0, 10, 10))
-        w[-1].set_property("_NET_WM_STRUT_PARTIAL", [820, 0, 0, 0, 0, 480, 0, 0, 0, 0, 0, 0])
-        w[-1].map()
-        conn.conn.flush()
-
-    def with_gaps_bottom():
-        nonlocal w
-        w.append(conn.create_window(800, 0, 10, 10))
-        w[-1].set_property("_NET_WM_STRUT_PARTIAL", [0, 0, 0, 130, 0, 0, 0, 0, 0, 0, 800, 1440])
-        w[-1].map()
-        conn.conn.flush()
+        xmanager.backend.wait_for_xid(win.wid)
 
     def test_initial_state():
         while xmanager.c.screen.info()["index"] != 0:
@@ -517,7 +473,7 @@ def test_strut_handling(xmanager, conn):
     try:
         while xmanager.c.screen.info()["index"] != 0:
             xmanager.c.next_screen()
-        xmanager.create_window(has_struts)
+        map_strut_window(0, [0, 0, 0, 10, 0, 0, 0, 0, 0, 0, 0, 800])
         xmanager.c.window.static(None, None, None, None, None)
         assert xmanager.c.window.info()["width"] == 798
         assert xmanager.c.window.info()["height"] == 568
@@ -529,9 +485,9 @@ def test_strut_handling(xmanager, conn):
         assert bar["y"] == 570
 
         xmanager.c.next_screen()
-        xmanager.create_window(with_gaps_bottom)
+        map_strut_window(800, [0, 0, 0, 130, 0, 0, 0, 0, 0, 0, 800, 1440])
         xmanager.c.window.static(None, None, None, None, None)
-        xmanager.create_window(with_gaps_left)
+        map_strut_window(800, [820, 0, 0, 0, 0, 480, 0, 0, 0, 0, 0, 0])
         xmanager.c.window.static(None, None, None, None, None)
         assert xmanager.c.window.info()["width"] == 618
         assert xmanager.c.window.info()["height"] == 468
@@ -605,22 +561,18 @@ def test_cursor_warp(xmanager, conn):
 
 @bare_config
 def test_min_size_hint(xmanager, conn):
-    w = None
+    w = conn.create_window(0, 0, 100, 100)
 
-    def size_hints():
-        nonlocal w
-        w = conn.create_window(0, 0, 100, 100)
-
-        # set the size hints
-        hints = [0] * 18
-        hints[0] = xcbq.NormalHintsFlags["PMinSize"]
-        hints[5] = hints[6] = 100
-        w.set_property("WM_NORMAL_HINTS", hints, type="WM_SIZE_HINTS", format=32)
-        w.map()
-        conn.conn.flush()
+    # set the size hints
+    hints = [0] * 18
+    hints[0] = xcbq.NormalHintsFlags["PMinSize"]
+    hints[5] = hints[6] = 100
+    w.set_property("WM_NORMAL_HINTS", hints, type="WM_SIZE_HINTS", format=32)
+    w.map()
+    conn.conn.flush()
 
     try:
-        xmanager.create_window(size_hints)
+        xmanager.backend.wait_for_xid(w.wid)
         xmanager.c.window.enable_floating()
         assert xmanager.c.window.info()["width"] == 100
         assert xmanager.c.window.info()["height"] == 100
@@ -638,21 +590,17 @@ def test_min_size_hint(xmanager, conn):
 
 @bare_config
 def test_min_size_hint_no_flag(xmanager, conn):
-    w = None
+    w = conn.create_window(0, 0, 100, 100)
 
-    def size_hints():
-        nonlocal w
-        w = conn.create_window(0, 0, 100, 100)
-
-        # set the size hints
-        hints = [0] * 18
-        hints[5] = hints[6] = 100
-        w.set_property("WM_NORMAL_HINTS", hints, type="WM_SIZE_HINTS", format=32)
-        w.map()
-        conn.conn.flush()
+    # set the size hints
+    hints = [0] * 18
+    hints[5] = hints[6] = 100
+    w.set_property("WM_NORMAL_HINTS", hints, type="WM_SIZE_HINTS", format=32)
+    w.map()
+    conn.conn.flush()
 
     try:
-        xmanager.create_window(size_hints)
+        xmanager.backend.wait_for_xid(w.wid)
         xmanager.c.window.enable_floating()
         assert xmanager.c.window.info()["width"] == 100
         assert xmanager.c.window.info()["height"] == 100
@@ -670,22 +618,18 @@ def test_min_size_hint_no_flag(xmanager, conn):
 
 @bare_config
 def test_max_size_hint(xmanager, conn):
-    w = None
+    w = conn.create_window(0, 0, 100, 100)
 
-    def size_hints():
-        nonlocal w
-        w = conn.create_window(0, 0, 100, 100)
-
-        # set the size hints
-        hints = [0] * 18
-        hints[0] = xcbq.NormalHintsFlags["PMaxSize"]
-        hints[7] = hints[8] = 100
-        w.set_property("WM_NORMAL_HINTS", hints, type="WM_SIZE_HINTS", format=32)
-        w.map()
-        conn.conn.flush()
+    # set the size hints
+    hints = [0] * 18
+    hints[0] = xcbq.NormalHintsFlags["PMaxSize"]
+    hints[7] = hints[8] = 100
+    w.set_property("WM_NORMAL_HINTS", hints, type="WM_SIZE_HINTS", format=32)
+    w.map()
+    conn.conn.flush()
 
     try:
-        xmanager.create_window(size_hints)
+        xmanager.backend.wait_for_xid(w.wid)
         xmanager.c.window.enable_floating()
         assert xmanager.c.window.info()["width"] == 100
         assert xmanager.c.window.info()["height"] == 100
@@ -703,21 +647,17 @@ def test_max_size_hint(xmanager, conn):
 
 @bare_config
 def test_max_size_hint_no_flag(xmanager, conn):
-    w = None
+    w = conn.create_window(0, 0, 100, 100)
 
-    def size_hints():
-        nonlocal w
-        w = conn.create_window(0, 0, 100, 100)
-
-        # set the size hints
-        hints = [0] * 18
-        hints[7] = hints[8] = 100
-        w.set_property("WM_NORMAL_HINTS", hints, type="WM_SIZE_HINTS", format=32)
-        w.map()
-        conn.conn.flush()
+    # set the size hints
+    hints = [0] * 18
+    hints[7] = hints[8] = 100
+    w.set_property("WM_NORMAL_HINTS", hints, type="WM_SIZE_HINTS", format=32)
+    w.map()
+    conn.conn.flush()
 
     try:
-        xmanager.create_window(size_hints)
+        xmanager.backend.wait_for_xid(w.wid)
         xmanager.c.window.enable_floating()
         assert xmanager.c.window.info()["width"] == 100
         assert xmanager.c.window.info()["height"] == 100
@@ -735,22 +675,18 @@ def test_max_size_hint_no_flag(xmanager, conn):
 
 @bare_config
 def test_both_size_hints(xmanager, conn):
-    w = None
+    w = conn.create_window(0, 0, 100, 100)
 
-    def size_hints():
-        nonlocal w
-        w = conn.create_window(0, 0, 100, 100)
-
-        # set the size hints
-        hints = [0] * 18
-        hints[0] = xcbq.NormalHintsFlags["PMinSize"] | xcbq.NormalHintsFlags["PMaxSize"]
-        hints[5] = hints[6] = hints[7] = hints[8] = 100
-        w.set_property("WM_NORMAL_HINTS", hints, type="WM_SIZE_HINTS", format=32)
-        w.map()
-        conn.conn.flush()
+    # set the size hints
+    hints = [0] * 18
+    hints[0] = xcbq.NormalHintsFlags["PMinSize"] | xcbq.NormalHintsFlags["PMaxSize"]
+    hints[5] = hints[6] = hints[7] = hints[8] = 100
+    w.set_property("WM_NORMAL_HINTS", hints, type="WM_SIZE_HINTS", format=32)
+    w.map()
+    conn.conn.flush()
 
     try:
-        xmanager.create_window(size_hints)
+        xmanager.backend.wait_for_xid(w.wid)
         xmanager.c.window.enable_floating()
         assert xmanager.c.window.info()["width"] == 100
         assert xmanager.c.window.info()["height"] == 100

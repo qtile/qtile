@@ -417,67 +417,44 @@ class TestManager:
 
             self.testwindows.remove(proc)
 
-    def create_window(self, create, wait_ready=None):
-        """
-        Uses the function `create` to create a window, then waits for qtile to
-        see it and returns.
-
-        If `create` only issues requests over a display-server connection the
-        caller already owns (e.g. a raw xcffib window), qtile's own `sync()`
-        is enough to guarantee the window is visible by the time this
-        returns. If `create` spawns an external process instead, pass
-        `wait_ready` -- a zero-argument callable that blocks until that
-        process has deterministically signalled it is mapped (and raises if
-        it dies first) -- since qtile can't see the window until the other
-        process gets around to creating it.
-        """
-        client = self.c
-        start = len(client.windows())
-        create()
-
-        if wait_ready is not None:
-            wait_ready()
-
-        self.c.sync()
-        assert len(client.windows()) > start, "window has not appeared yet"
-
     def wait_for_window(self, name):
         """Wait for a window that qtile spawned using window_command(name)"""
         wait_for_ready(ready_fifo(name))
         self.c.sync()
         assert name in [w["name"] for w in self.c.windows()], f"no window named {name}"
 
-    def _spawn_window(self, *args, **kwargs):
+    def create_window_process(self, *args, **kwargs):
         """Starts a program which opens a window
 
         Spawns a new subprocess for a command that opens a window, given by the
-        arguments to this method.  Spawns the new process and checks that qtile
-        maps the new window.
+        arguments to this method. Waits for the process to signal that its
+        window has reached the display server, and then checks that qtile
+        manages a window belonging to that process (according to _NET_WM_PID on
+        X11, or the client's credentials on Wayland).
         """
         if not args:
             raise AssertionError("Trying to run nothing! (missing arguments)")
 
-        proc = None
+        before = {w["id"] for w in self.c.windows()}
         fifo = ready_fifo()
+        # Ensure the client only uses the test display
+        env = os.environ.copy()
+        env.pop("DISPLAY", None)
+        env.pop("WAYLAND_DISPLAY", None)
+        env.update(self.backend.env)
+        env[READY_FIFO_ENV] = fifo.as_posix()
+        proc = subprocess.Popen(args, env=env, **kwargs)
+        self.testwindows.append(proc)
 
-        def spawn():
-            nonlocal proc
-            # Ensure the client only uses the test display
-            env = os.environ.copy()
-            env.pop("DISPLAY", None)
-            env.pop("WAYLAND_DISPLAY", None)
-            env.update(self.backend.env)
-            env[READY_FIFO_ENV] = fifo.as_posix()
-            proc = subprocess.Popen(args, env=env, **kwargs)
-            self.testwindows.append(proc)
+        try:
+            wait_for_ready(fifo, proc)
+        finally:
+            fifo.unlink()
 
-        def wait_ready():
-            try:
-                wait_for_ready(fifo, proc)
-            finally:
-                fifo.unlink()
-
-        self.create_window(spawn, wait_ready=wait_ready)
+        self.c.sync()
+        new = {w["id"] for w in self.c.windows()} - before
+        pids = [int(self.c.window[wid].eval("self.get_pid()")) for wid in new]
+        assert proc.pid in pids, f"no window for pid {proc.pid}"
         return proc
 
     def kill_window(self, proc):
@@ -534,7 +511,7 @@ class TestManager:
             args.append("--print-clicks")
             # window.py exits on EOF on stdin in this mode, so give it a pipe
             kwargs = {"stdin": subprocess.PIPE, "stdout": subprocess.PIPE, "text": True}
-        return self._spawn_window(*args, **kwargs)
+        return self.create_window_process(*args, **kwargs)
 
     def test_notification(self, name="notification"):
         return self.test_window(name, wm_type="notification")
