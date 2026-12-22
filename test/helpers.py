@@ -14,6 +14,7 @@ import logging
 import multiprocessing
 import os
 import select
+import shlex
 import shutil
 import signal
 import subprocess
@@ -93,6 +94,22 @@ def wait_for_ready(path, proc=None, timeout=10):
         os.close(fd)
         if pidfd is not None:
             os.close(pidfd)
+
+
+def window_args(name, wm_class="TestWindow", wm_type="normal"):
+    """Arguments to run test/scripts/window.py"""
+    script = Path(__file__).parent / "scripts" / "window.py"
+    return [sys.executable, script.as_posix(), "--name", wm_class, name, wm_type]
+
+
+def window_command(name, **kwargs):
+    """A shell command for qtile itself to spawn a test window
+
+    Use TestManager.wait_for_window(name) to wait for the window. The ready
+    fifo is passed via env(1), since the test doesn't control the environment.
+    """
+    env = f"{READY_FIFO_ENV}={ready_fifo(name).as_posix()}"
+    return shlex.join(["env", env, *window_args(name, **kwargs)])
 
 
 class Retry:
@@ -424,7 +441,13 @@ class TestManager:
         self.c.sync()
         assert len(client.windows()) > start, "window has not appeared yet"
 
-    def _spawn_window(self, *args):
+    def wait_for_window(self, name):
+        """Wait for a window that qtile spawned using window_command(name)"""
+        wait_for_ready(ready_fifo(name))
+        self.c.sync()
+        assert name in [w["name"] for w in self.c.windows()], f"no window named {name}"
+
+    def _spawn_window(self, *args, **kwargs):
         """Starts a program which opens a window
 
         Spawns a new subprocess for a command that opens a window, given by the
@@ -445,7 +468,7 @@ class TestManager:
             env.pop("WAYLAND_DISPLAY", None)
             env.update(self.backend.env)
             env[READY_FIFO_ENV] = fifo.as_posix()
-            proc = subprocess.Popen(args, env=env)
+            proc = subprocess.Popen(args, env=env, **kwargs)
             self.testwindows.append(proc)
 
         def wait_ready():
@@ -495,10 +518,9 @@ class TestManager:
         matter what type they are.
         """
         os.environ.pop("GDK_BACKEND", None)
-        python = sys.executable
-        path = Path(__file__).parent / "scripts" / "window.py"
         wmclass = "dialog" if floating else "TestWindow"
-        args = [python, path, "--name", wmclass, name, wm_type]
+        args = window_args(name, wmclass, wm_type)
+        kwargs = {}
         if new_title:
             args += ["--new-title", new_title]
         if urgent:
@@ -510,7 +532,9 @@ class TestManager:
             args.append("--export-sni-interface")
         if print_clicks:
             args.append("--print-clicks")
-        return self._spawn_window(*args)
+            # window.py exits on EOF on stdin in this mode, so give it a pipe
+            kwargs = {"stdin": subprocess.PIPE, "stdout": subprocess.PIPE, "text": True}
+        return self._spawn_window(*args, **kwargs)
 
     def test_notification(self, name="notification"):
         return self.test_window(name, wm_type="notification")
