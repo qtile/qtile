@@ -52,7 +52,8 @@ from libqtile.core.state import QtileState
 from libqtile.dgroups import DGroups
 from libqtile.extension.base import _Extension
 from libqtile.group import _Group
-from libqtile.interactive.repl import repl_server
+from libqtile.ipc.messages import IPCCommandMessage
+from libqtile.ipc.server import Server as IPCServer
 from libqtile.layout.base import Layout
 from libqtile.log_utils import logger
 from libqtile.resources.sleep import inhibitor
@@ -60,7 +61,6 @@ from libqtile.scratchpad import ScratchPad
 from libqtile.scripts.main import VERSION
 from libqtile.utils import (
     ColorType,
-    create_task,
     get_cache_dir,
     lget,
     remove_dbus_rules,
@@ -255,9 +255,10 @@ class Qtile(CommandObject):
                 signals[signal.SIGCHLD] = utils.reap_zombies
             async with (
                 LoopContext(signals),
-                ipc.Server(
+                IPCServer(
                     self._prepare_socket_path(self.socket_path),
                     self.server.call,
+                    self,
                 ),
             ):
                 await self._stopped_event.wait()
@@ -592,7 +593,7 @@ class Qtile(CommandObject):
             for cmd in key.commands:
                 if cmd.check(self):
                     status, val = self.server.call(
-                        (cmd.selectors, cmd.name, cmd.args, cmd.kwargs, False)
+                        IPCCommandMessage(cmd.selectors, cmd.name, cmd.args, cmd.kwargs, False)
                     )
                     if status in (interface.ERROR, interface.EXCEPTION):
                         logger.error("KB command error %s: %s", cmd.name, val)
@@ -970,7 +971,7 @@ class Qtile(CommandObject):
                 for i in m.commands:
                     if i.check(self):
                         status, val = self.server.call(
-                            (i.selectors, i.name, i.args, i.kwargs, False)
+                            IPCCommandMessage(i.selectors, i.name, i.args, i.kwargs, False)
                         )
                         if status in (interface.ERROR, interface.EXCEPTION):
                             logger.error("Mouse command error %s: %s", i.name, val)
@@ -982,7 +983,9 @@ class Qtile(CommandObject):
                     continue
                 if m.start:
                     i = m.start
-                    status, val = self.server.call((i.selectors, i.name, i.args, i.kwargs, False))
+                    status, val = self.server.call(
+                        IPCCommandMessage(i.selectors, i.name, i.args, i.kwargs, False)
+                    )
                     if status in (interface.ERROR, interface.EXCEPTION):
                         logger.error("Mouse command error %s: %s", i.name, val)
                         continue
@@ -1021,7 +1024,9 @@ class Qtile(CommandObject):
             for i in cmd:
                 if i.check(self):
                     status, val = self.server.call(
-                        (i.selectors, i.name, i.args + (rx + dx, ry + dy), i.kwargs, False)
+                        IPCCommandMessage(
+                            i.selectors, i.name, i.args + (rx + dx, ry + dy), i.kwargs, False
+                        )
                     )
                     if status in (interface.ERROR, interface.EXCEPTION):
                         logger.error("Mouse command error %s: %s", i.name, val)
@@ -2009,17 +2014,6 @@ class Qtile(CommandObject):
     def fire_user_hook(self, hook_name: str, *args: Any) -> None:
         """Fire a custom hook."""
         hook.fire(f"user_{hook_name}", *args)
-
-    @expose_command()
-    def start_repl_server(self, locals_dict: dict[str, Any] = dict()) -> None:
-        """Start the REPL server."""
-        _locals = {"qtile": self, **locals_dict}
-        create_task(repl_server.start(locals_dict=_locals))
-
-    @expose_command()
-    def stop_repl_server(self) -> None:
-        """Stop the REPL server."""
-        create_task(repl_server.stop())
 
     def widget_has_keyboard(self) -> bool:
         for screen in self.screens:
