@@ -52,7 +52,8 @@ void qw_server_input_device_new(struct qw_server *server, struct wlr_input_devic
         break;
     }
     uint32_t caps = WL_SEAT_CAPABILITY_POINTER;
-    if (!wl_list_empty(&server->keyboards)) {
+    // Include the test dummy keyboard, which isn't in server->keyboards
+    if (!wl_list_empty(&server->keyboards) || server->dummy_keyboard != NULL) {
         caps |= WL_SEAT_CAPABILITY_KEYBOARD;
     }
     wlr_seat_set_capabilities(server->seat, caps);
