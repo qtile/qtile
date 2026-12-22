@@ -19,7 +19,7 @@ class DF(base.InLoopPollText):
             "format",
             "{p} ({uf:.0f}{m}|{r:.0f}%)",
             "String format (p: partition, s: size, u: used space, "
-            "f: free space, uf: user free space, m: measure, r: ratio (uf/s))",
+            "f: free space, uf: user free space, m: measure, r: ratio (uf/s), rf: ratio free space (100 - uf/s))",
         ),
         ("update_interval", 60, "The update interval."),
     ]
@@ -47,6 +47,8 @@ class DF(base.InLoopPollText):
         free = statvfs.f_frsize * statvfs.f_bfree / self.calc
         self.user_free = statvfs.f_frsize * statvfs.f_bavail / self.calc
         used = size - free
+        ratio = (size - self.user_free) / size * 100
+        ratio_free = 100 - ratio
 
         if self.visible_on_warn and self.user_free >= self.warn_space:
             text = ""
@@ -58,7 +60,8 @@ class DF(base.InLoopPollText):
                 u=used,
                 uf=self.user_free,
                 m=self.measure,
-                r=(size - self.user_free) / size * 100,
+                r=ratio,
+                rf=ratio_free,
             )
 
         return text

@@ -36,6 +36,7 @@ class FakeOS(ModuleType):
 #  free = 57
 #  user_free = 38
 #  ratio (user_free / size) = 83.3333%
+#  ratio_free = 16.6667%
 @pytest.fixture()
 def patched_df(monkeypatch):
     monkeypatch.setitem(sys.modules, "os", FakeOS("os"))
@@ -86,3 +87,18 @@ def test_df_warn_space(fake_qtile, fake_window):
 
     df3.draw()
     assert df3.layout.colour == df3.warn_color
+
+
+@pytest.mark.usefixtures("patched_df")
+def test_df_free_ratio(fake_qtile, fake_window):
+    """
+    Test text is visible and colour changes when space
+    below threshold
+    """
+    df4 = df.DF(warn_space=40, format="{rf:.0f}%")
+    fakebar = FakeBar([df4], window=fake_window)
+    df4._configure(fake_qtile, fakebar)
+    text = df4.poll()
+
+    # See values above
+    assert text == "17%"
