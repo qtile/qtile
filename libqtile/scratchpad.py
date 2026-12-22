@@ -16,7 +16,7 @@ class WindowVisibilityToggler:
     WindowVisibilityToggler is a wrapper for a window, used in ScratchPad group
     to toggle visibility of a window by toggling the group it belongs to.
     The window is either sent to the named ScratchPad, which is by default
-    invisble, or the current group on the current screen.
+    invisible, or the current group on the current screen.
     With this functionality the window can be shown and hidden by a single
     keystroke (bound to command of ScratchPad group).
     By default, the window is also hidden if it loses focus.
@@ -24,7 +24,7 @@ class WindowVisibilityToggler:
 
     def __init__(self, scratchpad_name, window: Window, on_focus_lost_hide, warp_pointer):
         """
-        Initiliaze the  WindowVisibilityToggler.
+        Initialize the  WindowVisibilityToggler.
 
         Parameters:
         ===========
@@ -152,7 +152,7 @@ class WindowVisibilityToggler:
 
 class DropDownToggler(WindowVisibilityToggler):
     """
-    Specialized WindowVisibilityToggler which places the associatd window
+    Specialized WindowVisibilityToggler which places the associated window
     each time it is shown at desired location.
     For example this can be used to create a quake-like terminal.
     """

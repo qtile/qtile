@@ -215,7 +215,7 @@ class _QtileMigrator:
         """
         Run the migration set in 'visitor'.
 
-        Method can be overriden for more complex scenarios (e.g. multiple transformers).
+        Method can be overridden for more complex scenarios (e.g. multiple transformers).
         """
         if self.visitor is None:
             raise AttributeError("Migration has not defined a 'visitor' attribute.")

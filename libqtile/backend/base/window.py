@@ -137,7 +137,7 @@ class _Window(CommandObject, metaclass=ABCMeta):
         """
         Return information on this window.
 
-        Mimimum required keys are:
+        Minimum required keys are:
         - name
         - x
         - y

@@ -74,7 +74,7 @@ class Columns(Layout):
     The screen is split into columns, which can be dynamically added or
     removed.  Each column can present its windows in 2 modes: split or
     stacked.  In split mode, all windows are presented simultaneously,
-    spliting the column space.  In stacked mode, only a single window is
+    splitting the column space.  In stacked mode, only a single window is
     presented from the stack of windows.  Columns and windows can be
     resized and windows can be shuffled around.
 

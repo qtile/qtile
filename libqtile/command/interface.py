@@ -362,7 +362,7 @@ def lift_args(cmd, args, kwargs):
 
     # if not all args were annotated, we need to keep them anyway. note
     # that mixing some annotated and not annotated args will not work well:
-    # we will reorder args here and cause problems. this is solveable but
+    # we will reorder args here and cause problems. this is solvable but
     # somewhat ugly, and we can avoid it by always annotating all
     # parameters.
     #

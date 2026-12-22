@@ -600,7 +600,7 @@ class Core(base.Core):
         if self.focused_internal:
             self.focused_internal = None
 
-        # TODO logic imcomplete
+        # TODO logic incomplete
         win._ptr.focus(win._ptr, False)  # What is the second argument?
 
     def _grab_click_on_current_window(self) -> None:

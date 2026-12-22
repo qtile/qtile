@@ -35,7 +35,7 @@ class CurrentLayout(base._TextBox):
             "text",
             "Display only the name of the layout with ``text`` "
             "or only the icon of the layout with ``icon``. "
-            "Altenatively display the two in order with ``both``",
+            "Alternatively display the two in order with ``both``",
         ),
         ("scale", 1, "Icon's scale factor relative to the bar height."),
         (

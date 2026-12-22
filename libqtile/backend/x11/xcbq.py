@@ -1,6 +1,6 @@
 """
 A minimal EWMH-aware OO layer over xcffib. This is NOT intended to be
-complete - it only implements the subset of functionalty needed by qtile.
+complete - it only implements the subset of functionality needed by qtile.
 """
 
 import contextlib

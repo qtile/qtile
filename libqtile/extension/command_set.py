@@ -5,7 +5,7 @@ class CommandSet(Dmenu):
     """
     Give list of commands to be executed in dmenu style.
 
-    ex. manage mocp deamon:
+    ex. manage mocp daemon:
 
     .. code-block:: python
 

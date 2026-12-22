@@ -56,7 +56,7 @@ class Clock(base.InLoopPollText):
         return self.update_interval - time.time() % self.update_interval
 
     # adding .5 to get a proper seconds value because glib could
-    # theoreticaly call our method too early and we could get something
+    # theoretically call our method too early and we could get something
     # like (x-1).999 instead of x.000
     def poll(self):
         if self.timezone:
@@ -71,7 +71,7 @@ class Clock(base.InLoopPollText):
         Force the clock to update timezone information.
 
         If the method is called with no arguments then the widget will reload
-        the timzeone set on the computer (e.g. via ``timedatectl set-timezone ..``).
+        the timezone set on the computer (e.g. via ``timedatectl set-timezone ..``).
         This will have no effect if you have previously set a ``timezone`` value.
 
         Alternatively, you can pass a timezone string (e.g. ``"Europe/Lisbon"``) to change

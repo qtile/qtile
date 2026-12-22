@@ -27,7 +27,7 @@ within libqtile by using the ``logger``:
    except Exception:
        logger.exception("Uh oh!")
 
-``logger.warning`` is convenient because its messages will always be visibile
+``logger.warning`` is convenient because its messages will always be visible
 in the log. ``logger.exception`` is helpful because it will print the full
 traceback of an error to the log. By sticking these amongst your changes you
 can look more closely at the effects of any changes you made to Qtile's

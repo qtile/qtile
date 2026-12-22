@@ -21,7 +21,7 @@ class ThermalZone(base.InLoopPollText):
         ("fgcolor_high", "ffaa00", "Font color on high values"),
         ("fgcolor_normal", "ffffff", "Font color on normal values"),
         ("crit", 70, "Critical temperature level"),
-        ("high", 50, "High themperature level"),
+        ("high", 50, "High temperature level"),
     ]
 
     def __init__(self, **config):

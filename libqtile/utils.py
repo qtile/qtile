@@ -656,7 +656,7 @@ def reap_zombies() -> None:
     Uses WNOWAIT for processes in ASYNC_PIDS to avoid interfering with async cleanup.
     """
     try:
-        # One signal might mean mulitple children have exited. Reap everything
+        # One signal might mean multiple children have exited. Reap everything
         # that has exited, until there's nothing left.
         while True:
             wait_result = os.waitid(os.P_ALL, 0, os.WEXITED | os.WNOHANG | os.WNOWAIT)

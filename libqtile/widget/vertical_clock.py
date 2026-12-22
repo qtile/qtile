@@ -94,7 +94,7 @@ class VerticalClock(Clock):
         return all(layout is not None for layout in self.layouts)
 
     # adding .5 to get a proper seconds value because glib could
-    # theoreticaly call our method too early and we could get something
+    # theoretically call our method too early and we could get something
     # like (x-1).999 instead of x.000
     def poll(self):
         if self.timezone:

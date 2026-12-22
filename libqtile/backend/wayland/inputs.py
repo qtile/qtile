@@ -39,7 +39,7 @@ class InputConfig(configurable.Configurable):
     about connected devices, including their identifiers.
 
     Options default to ``None``, leave a device's default settings intact. For
-    information on what each option does, see the documenation for libinput:
+    information on what each option does, see the documentation for libinput:
     https://wayland.freedesktop.org/libinput/doc/latest/configuration.html. Note that
     devices often only support a subset of settings.
 

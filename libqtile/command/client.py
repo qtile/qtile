@@ -188,7 +188,7 @@ class InteractiveCommandClient:
         Return
         ------
         InteractiveCommandClient
-            The client navigated to the specified name.  Will respresent either
+            The client navigated to the specified name.  Will represent either
             a command graph node (if the name is a valid child) or a command
             graph call (if the name is a valid command).
         """

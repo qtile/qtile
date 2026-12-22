@@ -391,7 +391,7 @@ class Node:
             for node in nodes:
                 if node.min_size_bound != node.min_size:
                     continue
-                # Substract nodes that are already at their minimal possible
+                # Subtract nodes that are already at their minimal possible
                 # size because they can't be shrinked any further.
                 space_left -= node.min_size
                 nodes_left.remove(node)

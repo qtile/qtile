@@ -157,7 +157,7 @@ class StatusNotifierItem:  # noqa: E303
 
         # Try to connect to the bus object and verify there's a valid
         # interface available
-        # TODO: This may not ever fail given we've specified the underying
+        # TODO: This may not ever fail given we've specified the underlying
         # schema so dbus-fast has not attempted any introspection.
         interface_found = False
         for interface in ITEM_INTERFACES:
@@ -521,7 +521,7 @@ class StatusNotifierWatcher(ServiceInterface):  # noqa: E303
         path rather than the service providing that object. We therefore need
         to identify the sender of the message in order to register the service.
 
-        Returning False so senders receieve a reply (returning True prevents
+        Returning False so senders receive a reply (returning True prevents
         reply being sent)
         """
         if message.member != "RegisterStatusNotifierItem":

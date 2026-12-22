@@ -78,7 +78,7 @@ You are pretty much free to transform the code as you see fit. By default, the s
 object. Therefore, if all your transformations can be performed in a single visitor, it is not necessary
 to do anything further in the ``Migrator`` class.
 
-However, if you want to run mutiple visitors, transformers, codemods, this is possible by overriding the
+However, if you want to run multiple visitors, transformers, codemods, this is possible by overriding the
 ``run`` method of the ``_QtileMigrator`` class. For example, the ``RemoveCmdPrefix`` migrator has the following
 code:
 

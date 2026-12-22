@@ -68,7 +68,7 @@ class Mpris2(base._TextBox):
     """An MPRIS 2 widget
 
     A widget which displays the current track/artist of your favorite MPRIS
-    player. This widget scrolls the text if neccessary and information that
+    player. This widget scrolls the text if necessary and information that
     is displayed is configurable.
 
     The widget relies on players broadcasting signals when the metadata or playback
