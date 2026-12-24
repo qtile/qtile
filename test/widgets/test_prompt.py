@@ -110,3 +110,30 @@ def test_prompt_text_escape(manager_nospawn, minimal_conf_noscreen, cursor_type)
 
     special_move_info = pwidget.info()
     assert special_move_info["text"] == f"test: a{get_cursor_markup(cursor_type, '&lt;')}bc"
+
+
+def test_prompt_keypad(manager_nospawn, minimal_conf_noscreen):
+    """Test that keypad operators and digits insert their character."""
+
+    prompt_widget = widget.Prompt(cursor_type="none", cursor_color="#ff0000", cursorblink=False)
+
+    config = minimal_conf_noscreen
+    config.screens = [libqtile.config.Screen(top=libqtile.bar.Bar([prompt_widget], 10))]
+
+    manager_nospawn.start(config)
+    pwidget = manager_nospawn.c.widget["prompt"]
+
+    pwidget.eval('self.start_input("test", lambda _: True)')
+    for key in [
+        "KP_Subtract",
+        "KP_Add",
+        "KP_Multiply",
+        "KP_Divide",
+        "KP_Decimal",
+        "KP_Separator",
+        "KP_Equal",
+        *(f"KP_{digit}" for digit in range(10)),
+    ]:
+        pwidget.fake_keypress(key)
+
+    assert pwidget.info()["text"] == f"test: -+*/.,=0123456789{get_cursor_markup('none', ' ')}"

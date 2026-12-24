@@ -437,6 +437,20 @@ class Prompt(base._TextBox):
         self.keyhandlers = {qtile.core.keysym_from_name(k): v for k, v in keyhandlers.items()}
         printables = {x: self._write_char for x in range(127) if chr(x) in string.printable}
         self.keyhandlers.update(printables)
+        # Keypad keys have their own keysyms, outside of the ASCII range
+        self.keypad_chars = {
+            qtile.core.keysym_from_name(name): ord(char)
+            for name, char in [
+                ("KP_Multiply", "*"),
+                ("KP_Add", "+"),
+                ("KP_Separator", ","),
+                ("KP_Subtract", "-"),
+                ("KP_Decimal", "."),
+                ("KP_Divide", "/"),
+                ("KP_Equal", "="),
+                *((f"KP_{digit}", digit) for digit in string.digits),
+            ]
+        }
         self.tab = qtile.core.keysym_from_name("Tab")
 
         self.bell_style: str
@@ -702,7 +716,7 @@ class Prompt(base._TextBox):
 
         Currently only supports ASCII characters.
         """
-        handle_key = self._get_keyhandler(keysym)
+        handle_key = self._get_keyhandler(self.keypad_chars.get(keysym, keysym))
 
         if handle_key:
             handle_key()
