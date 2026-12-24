@@ -3,8 +3,13 @@ import xcffib
 import xcffib.xfixes
 import xcffib.xproto
 
+import libqtile.bar
+import libqtile.config
+from libqtile import widget
 from libqtile.backend import get_core
 from libqtile.backend.x11 import core
+from libqtile.backend.x11.xkeysyms import keysyms
+from test.helpers import BareConfig
 from test.test_manager import ManagerConfig
 
 
@@ -191,3 +196,40 @@ def test_sync_selections_startup(xmanager_nospawn):
         assert client.owner("CLIPBOARD") == client.wid
     finally:
         client.close()
+
+
+def test_prompt_numlock(xmanager_nospawn):
+    """NumLock selects the digits of the keypad, and Shift reverts it."""
+
+    class PromptConfig(BareConfig):
+        screens = [libqtile.config.Screen(top=libqtile.bar.Bar([widget.Prompt()], 10))]
+
+    xmanager_nospawn.start(PromptConfig)
+    backend = xmanager_nospawn.backend
+    prompt = xmanager_nospawn.c.widget["prompt"]
+
+    def press(name):
+        backend.fake_key_press(keysyms[name])
+        backend.fake_key_release(keysyms[name])
+
+    def state():
+        return prompt.eval("(self.user_input, self.cursor_position)")
+
+    prompt.eval('self.start_input("test", lambda _: True)')
+    press("a")
+    press("num_lock")
+    try:
+        press("kp_4")
+        press("kp_subtract")
+        assert state() == "('a4-', 3)"
+
+        # KP_Left
+        backend.fake_key_press(keysyms["shift_l"])
+        press("kp_4")
+        backend.fake_key_release(keysyms["shift_l"])
+        assert state() == "('a4-', 2)"
+    finally:
+        press("num_lock")
+
+    press("kp_4")
+    assert state() == "('a4-', 1)"
