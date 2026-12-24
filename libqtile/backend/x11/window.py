@@ -62,6 +62,9 @@ _NET_WM_STATE_REMOVE = 0
 _NET_WM_STATE_ADD = 1
 _NET_WM_STATE_TOGGLE = 2
 
+# KP_Space to KP_Equal
+KEYPAD_KEYSYMS = range(0xFF80, 0xFFBE)
+
 
 def _geometry_getter(attr):
     attr_name = "_" + attr
@@ -1544,7 +1547,12 @@ class Internal(_Window, base.Internal):
     def handle_KeyPress(self, e):  # noqa: N802
         mask = xcbq.ModMasks["shift"] | xcbq.ModMasks["lock"]
         state = 1 if e.state & mask else 0
-        keysym = self.qtile.core.conn.code_to_syms[e.detail][state]
+        keysyms = self.qtile.core.conn.code_to_syms[e.detail]
+        # NumLock makes the keypad type digits, and Shift temporarily
+        # overrides it. X leaves this to the client.
+        if e.state & self.qtile.core._numlock_mask and keysyms[1] in KEYPAD_KEYSYMS:
+            state = 0 if e.state & xcbq.ModMasks["shift"] else 1
+        keysym = keysyms[state]
         self.process_key_press(keysym)
 
     def info(self):
