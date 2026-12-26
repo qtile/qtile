@@ -108,6 +108,13 @@ void qw_server_finalize(struct qw_server *server) {
     wlr_allocator_destroy(server->allocator);
     wlr_renderer_destroy(server->renderer);
     wlr_backend_destroy(server->backend);
+
+    struct qw_idle_timer *timer, *tmp;
+    wl_list_for_each_safe(timer, tmp, &server->idle_timers, link) {
+        wl_event_source_remove(timer->event_source);
+        wl_list_remove(&timer->link);
+        free(timer);
+    }
     wl_display_destroy(server->display);
 }
 
@@ -399,32 +406,11 @@ static void qw_server_handle_renderer_lost(struct wl_listener *listener, void *d
                     output->wlr_output->name);
             all_outputs_ok = false;
         }
+        wlr_output_schedule_frame(output->wlr_output);
     }
 
     if (!all_outputs_ok) {
         wlr_log(WLR_INFO, "Some outputs failed to reinitialize after GPU reset");
-    }
-
-    // Reapply current output configuration with new renderer
-    // This ensures outputs are properly configured after renderer recreation
-    struct wlr_output_configuration_v1 *current_config = wlr_output_configuration_v1_create();
-    if (current_config) {
-        wl_list_for_each(output, &server->outputs, link) {
-            if (!output->wlr_output->enabled || output->disabled_by_opm)
-                continue;
-
-            struct wlr_output_configuration_head_v1 *config_head =
-                wlr_output_configuration_head_v1_create(current_config, output->wlr_output);
-
-            config_head->state.enabled = true;
-            config_head->state.x = output->x;
-            config_head->state.y = output->y;
-            if (output->wlr_output->current_mode) {
-                config_head->state.mode = output->wlr_output->current_mode;
-            }
-            config_head->state.transform = output->wlr_output->transform;
-            config_head->state.scale = output->wlr_output->scale;
-        }
     }
 
     // TODO: Handle existing surfaces/views that might need to be recreated

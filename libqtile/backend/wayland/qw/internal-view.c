@@ -27,8 +27,8 @@ static void qw_internal_view_buffer_new(struct qw_internal_view *view, bool init
         return;
     }
 
-    unsigned char *data = cairo_image_surface_get_data(view->image_surface);
-    size_t stride = cairo_image_surface_get_stride(view->image_surface);
+    unsigned char *data = cairo_image_surface_get_data(surface);
+    size_t stride = cairo_image_surface_get_stride(surface);
 
     // Create a wlr_buffer backed by the Cairo surface's pixel data
     struct wlr_buffer *buffer = cairo_buffer_create(scaled_width, scaled_height, stride, data);
