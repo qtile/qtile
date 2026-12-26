@@ -6,7 +6,6 @@
 #include "server.h"
 #include "session-lock.h"
 #include "util.h"
-#include <stdio.h>
 #include <stdlib.h>
 #include <wlr/types/wlr_ext_workspace_v1.h>
 
@@ -349,6 +348,7 @@ void qw_output_paint_wallpaper(struct qw_output *output, cairo_surface_t *source
     struct wlr_buffer *buffer = cairo_buffer_create(o_width, o_height, stride, data);
     if (buffer == NULL) {
         wlr_log(WLR_ERROR, "Failed to create wlr_buffer from scaled surface");
+        cairo_destroy(cr);
         cairo_surface_destroy(wallpaper_surface);
         return;
     }
@@ -356,10 +356,18 @@ void qw_output_paint_wallpaper(struct qw_output *output, cairo_surface_t *source
     struct wlr_scene_buffer *scene_buf =
         wlr_scene_buffer_create(output->server->scene_wallpaper_tree, buffer);
 
+    if (scene_buf == NULL) {
+        wlr_log(WLR_ERROR, "Failed to create scene buffer for wallpaper.");
+        cairo_destroy(cr);
+        cairo_surface_destroy(wallpaper_surface);
+        return;
+    }
+
     if (output->background.wallpaper == NULL) {
         output->background.wallpaper = calloc(1, sizeof(struct qw_output_background_wallpaper));
-        if (!output->background.wallpaper) {
+        if (output->background.wallpaper == NULL) {
             wlr_log(WLR_ERROR, "Failed to allocate memory for wallpaper image.");
+            wlr_scene_node_destroy(&scene_buf->node);
             wlr_buffer_drop(buffer);
             cairo_surface_destroy(wallpaper_surface);
             return;

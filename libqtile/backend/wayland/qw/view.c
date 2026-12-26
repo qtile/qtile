@@ -238,16 +238,16 @@ void qw_view_paint_borders(struct qw_view *view, const struct qw_border *borders
             memcpy(view->borders[i].color, src->rect.color, sizeof(view->borders[i].color));
 
         } else if (src->type == QW_BORDER_BUFFER) {
-            cairo_surface_t *surface = src->buffer.surface;
-            struct wlr_scene_buffer **buffers =
-                create_scene_buffers_from_surface(view->content_tree, surface, sides, 4);
+            struct wlr_scene_buffer **bufs = view->borders[i].scene_bufs;
+            create_scene_buffers_from_surface(view->content_tree, src->buffer.surface, sides, bufs,
+                                              4);
 
             for (int j = 0; j < 4; j++) {
-                if (!buffers[j]) {
+                if (!bufs[j]) {
                     continue;
                 }
-                wlr_scene_node_set_position(&buffers[j]->node, sides[j].x, sides[j].y);
-                view->borders[i].scene_bufs[j] = buffers[j];
+                wlr_scene_node_set_position(&bufs[j]->node, sides[j].x, sides[j].y);
+                view->borders[i].scene_bufs[j] = bufs[j];
             }
         }
 
