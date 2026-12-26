@@ -10,7 +10,7 @@ import libqtile.utils
 from libqtile import hook, layout
 from libqtile.resources import default_config
 from test.conftest import BareConfig, dualmonitor
-from test.helpers import Retry
+from test.helpers import Retry, close_window
 
 
 class Call:
@@ -257,7 +257,6 @@ def test_shutdown(manager_nospawn):
 
 @dualmonitor
 def test_setgroup(manager_nospawn):
-    @Retry(ignore_exceptions=(AssertionError))
     def assert_inc_calls(num: int):
         assert manager_nospawn.setgroup_calls.value == num
 
@@ -297,7 +296,6 @@ class CallGroupname:
         self.groupname = groupname
 
 
-@Retry(ignore_exceptions=(AssertionError))
 def assert_groupname(mgr_nospawn, groupname):
     assert mgr_nospawn.c.eval("self.config.test.groupname") == groupname
 
@@ -328,7 +326,6 @@ def test_delgroup(manager_nospawn):
 
 
 def test_changegroup(manager_nospawn):
-    @Retry(ignore_exceptions=(AssertionError))
     def assert_inc_calls(num: int):
         assert manager_nospawn.changegroup_calls.value == num
 
@@ -357,7 +354,6 @@ def test_changegroup(manager_nospawn):
 
 
 def test_focus_change(manager_nospawn):
-    @Retry(ignore_exceptions=(AssertionError))
     def assert_inc_calls(num: int):
         assert manager_nospawn.focus_change_calls.value == num
 
@@ -395,12 +391,11 @@ def test_focus_change(manager_nospawn):
     manager_nospawn.c.group.prev_window()
     assert_inc_calls(8)
 
-    manager_nospawn.c.window.kill()
+    close_window(manager_nospawn.c)
     assert_inc_calls(9)
 
 
 def test_float_change(manager_nospawn):
-    @Retry(ignore_exceptions=(AssertionError))
     def assert_inc_calls(num: int):
         assert manager_nospawn.float_change_calls.value == num
 
@@ -453,7 +448,6 @@ class CallGroupWindow:
         self.window = win.name
 
 
-@Retry(ignore_exceptions=(AssertionError))
 def assert_group_window(mgr_nospawn, group, window):
     assert mgr_nospawn.c.eval("self.config.test.group") == group
     assert mgr_nospawn.c.eval("self.config.test.window") == window
@@ -478,7 +472,7 @@ def test_group_window_remove(manager_nospawn):
 
     manager_nospawn.start(RemoveGroupWindowConfig)
     manager_nospawn.test_window("Test Window")
-    manager_nospawn.c.window.kill()
+    close_window(manager_nospawn.c)
     assert_group_window(manager_nospawn, "a", "Test Window")
 
 
@@ -492,9 +486,13 @@ class CallWindow:
         self.count += 1
 
 
-@Retry(ignore_exceptions=(AssertionError))
 def assert_window(mgr_nospawn, window):
     assert mgr_nospawn.c.eval("self.config.test.window") == window
+
+
+@Retry(ignore_exceptions=(AssertionError))
+def wait_for_hook_window(mgr_nospawn, window):
+    assert_window(mgr_nospawn, window)
 
 
 @pytest.mark.usefixtures("hook_fixture")
@@ -532,7 +530,7 @@ def test_client_killed(manager_nospawn):
 
     manager_nospawn.start(ClientKilledConfig)
     manager_nospawn.test_window("Test Client")
-    manager_nospawn.c.window.kill()
+    close_window(manager_nospawn.c)
     assert_window(manager_nospawn, "Test Client")
 
 
@@ -626,7 +624,7 @@ def test_client_name_updated(manager_nospawn):
 
     manager_nospawn.start(ClientNameUpdatedConfig)
     manager_nospawn.test_window("Test Client", new_title="Test NameUpdated")
-    assert_window(manager_nospawn, "Test NameUpdated")
+    wait_for_hook_window(manager_nospawn, "Test NameUpdated")
 
 
 @pytest.mark.usefixtures("hook_fixture")
@@ -641,7 +639,7 @@ def test_client_urgent_hint_changed(manager_nospawn, backend_name):
     manager_nospawn.start(ClientUrgentHintChangedConfig)
     manager_nospawn.test_window("Test Client", urgent=True)
     manager_nospawn.c.screen.next_group()
-    assert_window(manager_nospawn, "Test Client")
+    wait_for_hook_window(manager_nospawn, "Test Client")
     # Get urgency of the window
     assert manager_nospawn.c.eval("self.normal_windows()[0].urgent") == "True"
     # Refocusing the window should clear the urgency
@@ -659,7 +657,6 @@ class CallLayoutGroup:
         self.group = group.name
 
 
-@Retry(ignore_exceptions=(AssertionError))
 def assert_layout_group(mgr_nospawn, layout, group):
     assert mgr_nospawn.c.eval("self.config.test.layout") == layout
     assert mgr_nospawn.c.eval("self.config.test.group") == group
@@ -738,9 +735,8 @@ def test_screen_change_debounce(manager_nospawn):
 
 @pytest.mark.usefixtures("hook_fixture")
 def test_screen_change(manager_nospawn):
-    @Retry(ignore_exceptions=(AssertionError))
-    def assert_inc_calls(num: int):
-        assert manager_nospawn.screen_change_calls.value == num
+    def assert_min_calls(num: int):
+        assert manager_nospawn.screen_change_calls.value >= num
 
     def inc_screen_change_calls(event):
         manager_nospawn.screen_change_calls.value += 1
@@ -749,12 +745,13 @@ def test_screen_change(manager_nospawn):
     hook.subscribe.screen_change(inc_screen_change_calls)
 
     manager_nospawn.start(BareConfig)
-    assert_inc_calls(1)
+    # The X server may send its own ScreenChangeNotify during startup, on top of the
+    # one we fire when the config is loaded.
+    assert_min_calls(1)
 
 
 @pytest.mark.usefixtures("hook_fixture")
 def test_screens_reconfigured(manager_nospawn):
-    @Retry(ignore_exceptions=(AssertionError))
     def assert_inc_calls(num: int):
         assert manager_nospawn.screens_reconfigured_calls.value == num
 
@@ -772,7 +769,6 @@ def test_screens_reconfigured(manager_nospawn):
 @dualmonitor
 @pytest.mark.usefixtures("hook_fixture")
 def test_current_screen_change(manager_nospawn):
-    @Retry(ignore_exceptions=(AssertionError))
     def assert_inc_calls(num: int):
         assert manager_nospawn.current_screen_change_calls.value == num
 

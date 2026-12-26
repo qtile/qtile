@@ -1,10 +1,8 @@
 import pytest
 
 from test.conftest import dualmonitor
-from test.helpers import Retry
 
 
-@Retry(ignore_exceptions=(AssertionError,))
 def wait_for_outputs(client, num=1):
     client.assert_ok(f"outputs {num}")
 

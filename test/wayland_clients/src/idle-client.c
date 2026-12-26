@@ -80,6 +80,8 @@ static void destroy_watch(struct test_state *state) {
     state->notification = NULL;
     state->subscribed = false;
 
+    wl_display_roundtrip(state->base.display);
+
     test_ok();
 }
 
@@ -125,6 +127,8 @@ static void destroy_inhibitor(struct test_state *state) {
     state->inhibitor = NULL;
     state->inhibited = false;
 
+    wl_display_roundtrip(state->base.display);
+
     test_ok();
 }
 
@@ -162,6 +166,11 @@ static bool dispatch_command(struct client_state *base, const char *cmd, const c
 
     } else if (strcmp(cmd, "uninhibit") == 0) {
         destroy_inhibitor(state);
+
+    } else if (strcmp(cmd, "sync") == 0) {
+        // Prints any events the compositor has already sent before the OK
+        wl_display_roundtrip(state->base.display);
+        test_ok();
 
     } else if (strcmp(cmd, "quit") == 0) {
         return false;

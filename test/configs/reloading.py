@@ -3,13 +3,11 @@
 # The exported configuration variables have a different value depending on whether
 # libqtile has a 'test_data' attribute (see below)
 
-import sys
-from pathlib import Path
-
 from libqtile import bar, layout, qtile, widget
 from libqtile.config import Drag, DropDown, Group, Key, Match, Rule, ScratchPad, Screen
 from libqtile.dgroups import simple_key_binder
 from libqtile.lazy import lazy
+from test.helpers import window_command
 
 keys = [
     Key(["mod4"], "h", lazy.layout.left(), desc="Move focus to left"),
@@ -46,8 +44,7 @@ mouse = [
     ),
 ]
 
-windowpy = Path(__file__).parent.parent / "scripts" / "window.py"
-script = " ".join([sys.executable, windowpy.as_posix(), "--name", "dd", "dd", "normal"])
+script = window_command("dd", wm_class="dd")
 dropdowns = [DropDown("dropdown1", script)]
 
 dgroups_key_binder = None

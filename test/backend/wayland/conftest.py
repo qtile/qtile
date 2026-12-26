@@ -279,32 +279,6 @@ class ClientHandler:
 
         return response.strip()
 
-    def assert_no_text(self, timeout_ms=200):
-        """
-        Verifies that no next is output by the client during a specified time period.
-
-        Useful if you want to demonstrate that no text is output by the clien
-        e.g. responding to a message from the compositor.
-        """
-        self.assert_line("", timeout_ms=timeout_ms, assert_timeout=True)
-
-    def assert_line(self, line, timeout_ms=1000, assert_timeout=False) -> None:
-        """
-        Waits for the client to output a specific line.
-        NB client only reads the first line available.
-        """
-        poll_obj = select.poll()
-        poll_obj.register(self.process.stdout, select.POLLIN)
-        poll_result = poll_obj.poll(timeout_ms)
-        if poll_result:
-            out = self.process.stdout.readline().strip()
-            assert out == line
-        else:
-            if assert_timeout:
-                assert True
-            else:
-                assert False, "No text received."
-
     def assert_ok(self, command: str) -> None:
         """Verify that the client outputs 'OK' after sending a command."""
         assert self.send(command) == "OK"
@@ -377,7 +351,7 @@ class ClientHandler:
         self._run()
 
     def flush_manager(self):
-        self.manager.c.core.flush()
+        self.manager.c.sync()
 
     def clone(self, start=True):
         clone = ClientHandler(self.cmd, self.manager)

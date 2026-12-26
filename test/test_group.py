@@ -112,4 +112,4 @@ def test_non_persistent_groups(manager):
     manager.test_window(window_name)
     assert manager.c.window.info()["name"] == window_name
     manager.c.window.togroup("a")
-    wait_for_removed(group_name)
+    wait_for_removed("c")

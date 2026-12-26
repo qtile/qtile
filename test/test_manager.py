@@ -15,14 +15,11 @@ from libqtile.config import Match
 from libqtile.confreader import Config
 from libqtile.group import _Group
 from libqtile.lazy import lazy
-from libqtile.utils import guess_terminal
 from test.conftest import dualmonitor, multimonitor
-from test.helpers import BareConfig, Retry, assert_window_died
+from test.helpers import BareConfig, assert_window_died, close_window, window_command
 from test.layouts.layout_utils import assert_focused
 
 configs_dir = Path(__file__).resolve().parent / "configs"
-
-terminal = guess_terminal()
 
 
 class ManagerConfig(Config):
@@ -170,14 +167,9 @@ def test_togroup(manager):
 def test_resize(manager):
     manager.c.screen[0].resize(x=10, y=10, w=100, h=100)
 
-    @Retry(ignore_exceptions=(AssertionError))
-    def run():
-        d = manager.c.screen[0].info()
-        assert d["width"] == 100, "screen did not resize"
-        assert d["height"] == 100, "screen did not resize"
-        return d
-
-    d = run()
+    d = manager.c.screen[0].info()
+    assert d["width"] == 100, "screen did not resize"
+    assert d["height"] == 100, "screen did not resize"
     assert d["x"] == d["y"] == 10
 
 
@@ -407,31 +399,25 @@ def test_spawn_in_group(manager, backend_name):
     if backend_name == "wayland":
         pytest.skip("TODO: X11 only for now.")
 
-    @Retry(ignore_exceptions=(AssertionError,))
-    def wait_for_window(empty=False):
-        assert (len(manager.c.windows()) > 0) is not empty
-
-    manager.c.spawn(terminal)
-    wait_for_window()
+    manager.c.spawn(window_command("one"))
+    manager.wait_for_window("one")
     assert manager.c.group["a"].info()["windows"]
     assert not manager.c.group["b"].info()["windows"]
-    manager.c.window.kill()
-    wait_for_window(empty=True)
+    close_window(manager.c)
 
-    manager.c.spawn(terminal, group="b")
-    wait_for_window()
+    manager.c.spawn(window_command("two"), group="b")
+    manager.wait_for_window("two")
     assert manager.c.group["b"].info()["windows"]
     assert not manager.c.group["a"].info()["windows"]
     manager.c.group["b"].toscreen()
-    manager.c.window.kill()
+    close_window(manager.c)
 
 
 @manager_config
 def test_kill_window(manager):
     manager.test_window("one")
     window_info = manager.c.window.info()
-    manager.c.window[window_info["id"]].kill()
-    assert_window_died(manager.c, window_info)
+    close_window(manager.c, window_info["id"])
 
 
 @manager_config
@@ -600,8 +586,7 @@ def test_static(manager):
     )
     info = manager.c.window.info()
     assert info["name"] == "one"
-    manager.c.window.kill()
-    assert_window_died(manager.c, info)
+    close_window(manager.c)
     with pytest.raises(CommandError):
         manager.c.window.info()
     info = manager.c.windows()[0]
@@ -1180,8 +1165,8 @@ def test_reload_config(manager_nospawn):
     # Here we just want to check configurables are being updated within the live Qtile
     manager_nospawn.start(lambda: BareConfig(file_path=configs_dir / "reloading.py"))
 
-    @Retry(ignore_exceptions=(AssertionError,))
     def assert_dd_appeared():
+        manager_nospawn.wait_for_window("dd")
         assert "dd" in manager_nospawn.c.group.info()["windows"]
 
     # Original config
