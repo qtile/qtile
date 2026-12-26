@@ -15,29 +15,42 @@
 // cairo largely uses vector drawing primitives, this produces a sharper result than letting wayland
 // upscale for us. We need to set the destination size for wayland to correctly scale the buffer
 static void qw_internal_view_buffer_new(struct qw_internal_view *view, bool init) {
-    if (!init) {
-        wlr_buffer_drop(view->buffer);
-    }
-
     int scaled_width = (int)(view->base.width * view->scale);
     int scaled_height = (int)(view->base.height * view->scale);
 
     // Create a new Cairo image surface with ARGB32 format
-    view->image_surface =
+    cairo_surface_t *surface =
         cairo_image_surface_create(CAIRO_FORMAT_ARGB32, scaled_width, scaled_height);
+    if (cairo_surface_status(surface) != CAIRO_STATUS_SUCCESS) {
+        wlr_log(WLR_ERROR, "failed creating cairo surface for internal view.");
+        cairo_surface_destroy(surface);
+        return;
+    }
 
     unsigned char *data = cairo_image_surface_get_data(view->image_surface);
     size_t stride = cairo_image_surface_get_stride(view->image_surface);
 
     // Create a wlr_buffer backed by the Cairo surface's pixel data
-    view->buffer = cairo_buffer_create(scaled_width, scaled_height, stride, data);
-
-    if (!view->buffer) {
+    struct wlr_buffer *buffer = cairo_buffer_create(scaled_width, scaled_height, stride, data);
+    if (buffer == NULL) {
         wlr_log(WLR_ERROR, "failed allocating wlr_buffer for internal view");
-    } else if (!init) {
+        cairo_surface_destroy(surface);
+        return;
+    }
+
+    struct wlr_buffer *old_buffer = view->buffer;
+    cairo_surface_t *old_surface = view->image_surface;
+
+    view->buffer = buffer;
+    view->image_surface = surface;
+
+    if (!init) {
         wlr_scene_buffer_set_buffer_with_damage(view->scene_buffer, view->buffer, NULL);
         wlr_scene_buffer_set_dest_size(view->scene_buffer, view->base.width, view->base.height);
     }
+
+    wlr_buffer_drop(old_buffer);
+    cairo_surface_destroy(old_surface);
 }
 
 // Update the scene buffer with damage in the specified rectangle region
