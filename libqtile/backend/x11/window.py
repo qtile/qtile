@@ -1666,7 +1666,6 @@ class Static(_Window, base.Static):
             and self.qtile.current_screen != self.screen
         ):
             self.qtile.focus_screen(self.screen.index, False)
-        return True
 
 
 class Window(_Window, base.Window):
@@ -2003,7 +2002,6 @@ class Window(_Window, base.Window):
         self.qtile.hovered_window = self
         hook.fire("client_mouse_enter", self)
         self._focus_on_pointer_enter()
-        return True
 
     def handle_ButtonPress(self, e):  # noqa: N802
         self.qtile.core.focus_by_click(e.root_x, e.root_y, window=self)
