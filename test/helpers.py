@@ -215,13 +215,6 @@ class TestManager:
             print(f"{header}\n{logs}", file=sys.stderr)
 
     def start(self, config_class, no_spawn=False, state=None):
-        # the x server emits a real ScreenChangeNotify shortly after startup;
-        # debouncing it would fire the screen_change hook (and possibly
-        # reconfigure_screens()) at an arbitrary point mid-test, so configs
-        # that aren't explicitly testing the debounce opt out of it.
-        if not hasattr(config_class, "screen_change_debounce_timeout"):
-            config_class.screen_change_debounce_timeout = 0
-
         multiprocessing.set_start_method("fork", force=True)
         readlogs, writelogs = os.pipe()
         rpipe, wpipe = multiprocessing.Pipe()
@@ -247,13 +240,20 @@ class TestManager:
                 # qtile would hang right after the compositor starts. Drop the
                 # inherited font map so this process builds its own.
                 pangocffi.reset_font_map()
+                config = config_class()
+                # the x server emits a real ScreenChangeNotify shortly after startup;
+                # debouncing it would fire the screen_change hook (and possibly
+                # reconfigure_screens()) at an arbitrary point mid-test, so configs
+                # that aren't explicitly testing the debounce opt out of it.
+                if not hasattr(config, "screen_change_debounce_timeout"):
+                    config.screen_change_debounce_timeout = 0
                 kore = self.backend.create()
                 os.environ.update(self.backend.env)
                 from libqtile.core.lifecycle import lifecycle
 
                 Qtile(
                     kore,
-                    config_class(),
+                    config,
                     socket_path=self.sockfile,
                     no_spawn=no_spawn,
                     state=state,

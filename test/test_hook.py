@@ -113,41 +113,49 @@ def test_can_unsubscribe_from_hook():
     assert test.val == 3
 
 
-def test_can_subscribe_to_startup_hooks(manager_nospawn):
-    config = BareConfig
+class StartupCounters:
+    def __init__(self):
+        self.once = 0
+        self.startup = 0
+        self.complete = 0
+
+
+def build_startup_config():
+    config = BareConfig()
     for attr in dir(default_config):
         if not hasattr(config, attr):
             setattr(config, attr, getattr(default_config, attr))
+    config.test = StartupCounters()
+
+    def inc(name):
+        def _(*args, **kwargs):
+            setattr(config.test, name, getattr(config.test, name) + 1)
+
+        return _
+
+    hook.subscribe.startup_once(inc("once"))
+    hook.subscribe.startup(inc("startup"))
+    hook.subscribe.startup_complete(inc("complete"))
+    return config
+
+
+def test_can_subscribe_to_startup_hooks(manager_nospawn):
     manager = manager_nospawn
 
-    manager.startup_once_calls = Value("i", 0)
-    manager.startup_calls = Value("i", 0)
-    manager.startup_complete_calls = Value("i", 0)
+    manager.start(build_startup_config)
+    # The fresh child fired each startup hook exactly once.
+    assert manager.c.eval("self.config.test.once") == "1"
+    assert manager.c.eval("self.config.test.startup") == "1"
+    assert manager.c.eval("self.config.test.complete") == "1"
 
-    def inc_startup_once_calls():
-        manager.startup_once_calls.value += 1
-
-    def inc_startup_calls():
-        manager.startup_calls.value += 1
-
-    def inc_startup_complete_calls():
-        manager.startup_complete_calls.value += 1
-
-    hook.subscribe.startup_once(inc_startup_once_calls)
-    hook.subscribe.startup(inc_startup_calls)
-    hook.subscribe.startup_complete(inc_startup_complete_calls)
-
-    manager.start(config)
-    assert manager.startup_once_calls.value == 1
-    assert manager.startup_calls.value == 1
-    assert manager.startup_complete_calls.value == 1
-
-    # Restart and check that startup_once doesn't fire again
+    # Restart (a new child) and check that startup_once does NOT fire again,
+    # while startup / startup_complete do. Each child counts independently, so
+    # the restarted child reports once == 0 rather than a cumulative total.
     manager.terminate()
-    manager.start(config, no_spawn=True)
-    assert manager.startup_once_calls.value == 1
-    assert manager.startup_calls.value == 2
-    assert manager.startup_complete_calls.value == 2
+    manager.start(build_startup_config, no_spawn=True)
+    assert manager.c.eval("self.config.test.once") == "0"
+    assert manager.c.eval("self.config.test.startup") == "1"
+    assert manager.c.eval("self.config.test.complete") == "1"
 
 
 @pytest.mark.usefixtures("hook_fixture")
@@ -206,41 +214,45 @@ def test_custom_hook_registry():
         hook.fire("test_hook")
 
 
-@pytest.mark.usefixtures("hook_fixture")
-def test_user_hook(manager_nospawn):
-    config = BareConfig
+class UserHookText:
+    def __init__(self):
+        self.no_arg_text = "A"
+        self.text = "A"
+
+    def set_text(self):
+        self.no_arg_text = "B"
+
+    def define_text(self, text):
+        self.text = text
+
+
+def build_user_hook_config():
+    config = BareConfig()
     for attr in dir(default_config):
         if not hasattr(config, attr):
             setattr(config, attr, getattr(default_config, attr))
+    config.test = UserHookText()
+    hook.subscribe.user("set_text")(config.test.set_text)
+    hook.subscribe.user("define_text")(config.test.define_text)
+    return config
+
+
+@pytest.mark.usefixtures("hook_fixture")
+def test_user_hook(manager_nospawn):
     manager = manager_nospawn
 
-    manager.custom_no_arg_text = Value("u", "A")
-    manager.custom_text = Value("u", "A")
-
-    # Define two functions: first takes no args, second takes a single arg
-    def predefined_text():
-        with manager.custom_no_arg_text.get_lock():
-            manager.custom_no_arg_text.value = "B"
-
-    def defined_text(text):
-        with manager.custom_text.get_lock():
-            manager.custom_text.value = text
-
-    hook.subscribe.user("set_text")(predefined_text)
-    hook.subscribe.user("define_text")(defined_text)
-
     # Check values are as initialised
-    manager.start(config)
-    assert manager.custom_no_arg_text.value == "A"
-    assert manager.custom_text.value == "A"
+    manager.start(build_user_hook_config)
+    assert manager.c.eval("self.config.test.no_arg_text") == "A"
+    assert manager.c.eval("self.config.test.text") == "A"
 
     # Check hooked function with no args
     manager.c.fire_user_hook("set_text")
-    assert manager.custom_no_arg_text.value == "B"
+    assert manager.c.eval("self.config.test.no_arg_text") == "B"
 
     # Check hooked function with a single arg
     manager.c.fire_user_hook("define_text", "C")
-    assert manager.custom_text.value == "C"
+    assert manager.c.eval("self.config.test.text") == "C"
 
 
 def test_shutdown(manager_nospawn):
