@@ -25,40 +25,35 @@ from libqtile.ipc.messages import (
 )
 
 
-class ReconnectingClient:
-    def __init__(self, socket_path: str) -> None:
-        """Create a new IPC client
-
-        Parameters
-        ----------
-        socket_path: str
-            The file path to the file that is used to open the connection to
-            the running IPC server.
-        """
+class SyncClient:
+    def __init__(self, socket_path: str, timeout: float = 3.0) -> None:
+        """Create a synchronous IPC client for external/non-loop callers."""
         self.socket_path = socket_path
+        self.timeout = timeout
 
     def call(self, data: tuple) -> IPCReplyMessage:
         return self.send(data)
 
     def send(self, msg: tuple) -> IPCReplyMessage:
-        """Send the message and return the response from the server
+        """Send a command tuple and return the server's reply."""
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            return asyncio.run(self._send_once(msg))
+        raise RuntimeError(
+            "SyncClient.send() cannot be called from a running event loop; use AsyncClient"
+        )
 
-        If any exception is raised by the server, that will propagate out of
-        this call.
-        """
-        return asyncio.run(self.async_send(msg))
-
-    async def async_send(self, msg: tuple) -> IPCReplyMessage:
-        """Send the message to the server
-
-        Connect to the server, then pack and send the message to the server,
-        then wait for and return the response from the server.
-        """
-        async with AsyncClient(self.socket_path) as c:
-            return await c.command(IPCCommandMessage(*msg))
+    async def _send_once(self, msg: tuple) -> IPCReplyMessage:
+        client = AsyncClient(self.socket_path)
+        try:
+            await asyncio.wait_for(client.connect(), timeout=self.timeout)
+            return await client.command(IPCCommandMessage(*msg))
+        finally:
+            await client.close()
 
 
-Client = ReconnectingClient
+Client = SyncClient
 
 
 class AsyncClient:
