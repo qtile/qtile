@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from libqtile import config, group, hook
-from libqtile.backend.base import FloatStates
+from libqtile.backend.base.float_states import FloatStates
 from libqtile.command.base import expose_command
 from libqtile.config import Match, _Match
 
