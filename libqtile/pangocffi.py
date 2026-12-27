@@ -38,11 +38,7 @@ class PangoLayout:
     def __init__(self, cairo_t):
         self._cairo_t = cairo_t
         self._pointer = pangocairo.pango_cairo_create_layout(cairo_t)
-
-        def free(p):
-            gobject.g_object_unref(p)
-
-        self._pointer = ffi.gc(self._pointer, free)
+        self._pointer = ffi.gc(self._pointer, gobject.g_object_unref)
 
     def finalize(self):
         self._desc = None
