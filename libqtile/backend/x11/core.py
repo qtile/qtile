@@ -17,6 +17,7 @@ from libqtile.backend.x11 import window, xcbq
 from libqtile.backend.x11.idle_notify import IdleNotifier
 from libqtile.backend.x11.xkeysyms import keysyms
 from libqtile.command.base import expose_command
+from libqtile.config import Screen
 from libqtile.log_utils import logger
 from libqtile.utils import QtileError
 
@@ -172,6 +173,8 @@ class Core(base.Core):
 
         self.idle_inhibitor_manager: IdleInhibitorManager[Inhibitor] = IdleInhibitorManager(self)
         self.idle_notifier = IdleNotifier(self)
+
+        self._sentinel_screens: dict[int, Screen] = {}
 
     @property
     def name(self):
@@ -785,7 +788,9 @@ class Core(base.Core):
         button_code = event.detail
         state = event.state & self._valid_mask
 
-        if not event.child:  # The client's handle_ButtonPress will focus it
+        # A client's handle_ButtonPress will focus it
+        # Otherwise, focus root and screen sentinel windows here
+        if not event.child or event.child in self._sentinel_screens:
             self.focus_by_click(event.root_x, event.root_y)
             hook.fire("root_window_click", event.root_x, event.root_y, button_code)
 
@@ -797,6 +802,17 @@ class Core(base.Core):
         button_code = event.detail
         state = event.state & self._valid_mask
         self.qtile.process_button_release(button_code, state)
+
+    def handle_EnterNotify(self, event) -> None:  # noqa: N802
+        screen = self._sentinel_screens.get(event.event)
+
+        if (
+            self.qtile.config.follow_mouse_focus is True
+            and screen
+            and self.qtile.current_screen != screen
+        ):
+            self.qtile.focus_screen(screen.index, False)
+            logger.warning("Focus screen by sentinel window")
 
     def handle_MotionNotify(self, event) -> None:  # noqa: N802
 
@@ -988,3 +1004,46 @@ class Core(base.Core):
     @expose_command
     def idle_notify_activity(self) -> None:
         self._fake_input(xcbq.XCB_MOTION_NOTIFY, 0, 0, 0)
+
+    def _create_sentinel(self, screen: Screen) -> int:
+        wid = self.conn.conn.generate_id()
+        self.conn.conn.core.CreateWindow(
+            0,
+            wid,
+            self._root.wid,
+            screen.x,
+            screen.y,
+            screen.width,
+            screen.height,
+            0,
+            xcffib.xproto.WindowClass.InputOnly,
+            0,
+            xcffib.xproto.CW.OverrideRedirect,
+            [1],
+        )
+        self.conn.conn.core.MapWindow(wid)
+        # Restack after mapping, since mapping can raise the window
+        self.conn.conn.core.ConfigureWindow(
+            wid, xcffib.xproto.ConfigWindow.StackMode, [xcffib.xproto.StackMode.Below]
+        )
+        # Now start listening, so the crossing caused by mapping under a
+        # stationary pointer isn't delivered
+        self.conn.conn.core.ChangeWindowAttributes(
+            wid,
+            xcffib.xproto.CW.EventMask,
+            [xcffib.xproto.EventMask.EnterWindow],
+        )
+        return wid
+
+    def setup_screen_sentinels(self, screens: list[Screen]) -> None:
+        # Tear down existing sentinels
+        for wid in getattr(self, "_sentinel_screens", {}):
+            self.conn.conn.core.DestroyWindow(wid)
+        self._sentinel_screens.clear()
+
+        if len(screens) >= 2:
+            for screen in screens:
+                wid = self._create_sentinel(screen)
+                self._sentinel_screens[wid] = screen
+
+        self.conn.flush()

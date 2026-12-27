@@ -543,6 +543,8 @@ class Qtile(CommandObject):
 
         self.screens = new_screens
 
+        self.core.setup_screen_sentinels(self.screens)
+
     @expose_command()
     def reconfigure_screens(self, *_: list[Any], **__: dict[Any, Any]) -> None:
         """

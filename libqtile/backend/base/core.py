@@ -199,6 +199,9 @@ class Core(CommandObject, metaclass=ABCMeta):
         """Update the backend log level based on Qtile's log level."""
         # Wayland only
 
+    def setup_screen_sentinels(self, screens: list[Screen]) -> None:
+        """Set up sentinel windows to focus screens when focus follows mouse"""
+
     @property
     def inhibited(self) -> bool:
         if not hasattr(self, "_inhibited"):
