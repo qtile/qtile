@@ -20,9 +20,8 @@ struct wlr_buffer *cairo_buffer_from_surface_region(cairo_surface_t *surface, in
                                                     int width, int height);
 
 // Given a surface, slice it into 4 fixed regions and create scene buffers
-struct wlr_scene_buffer **create_scene_buffers_from_surface(struct wlr_scene_tree *scene,
-                                                            cairo_surface_t *surface,
-                                                            struct wlr_box *regions,
-                                                            int num_regions);
+void create_scene_buffers_from_surface(struct wlr_scene_tree *scene, cairo_surface_t *surface,
+                                       struct wlr_box *regions, struct wlr_scene_buffer **out,
+                                       int num_regions);
 
 #endif // CAIRO_BUFFER_H

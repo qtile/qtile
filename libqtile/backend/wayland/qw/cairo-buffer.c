@@ -85,29 +85,19 @@ struct wlr_buffer *cairo_buffer_from_surface_region(cairo_surface_t *surface, in
 }
 
 // Given a surface, slice it into 4 fixed regions and create scene buffers
-struct wlr_scene_buffer **create_scene_buffers_from_surface(struct wlr_scene_tree *scene,
-                                                            cairo_surface_t *surface,
-                                                            struct wlr_box *regions,
-                                                            int num_regions) {
-    struct wlr_scene_buffer **scene_buffers =
-        calloc(num_regions, sizeof(struct wlr_scene_buffer *));
-    if (!scene_buffers) {
-        wlr_log(WLR_ERROR, "Failed to allocate scene buffer array\n");
-        return NULL;
-    }
-
+void create_scene_buffers_from_surface(struct wlr_scene_tree *scene, cairo_surface_t *surface,
+                                       struct wlr_box *regions, struct wlr_scene_buffer **out,
+                                       int num_regions) {
     for (int i = 0; i < num_regions; ++i) {
         struct wlr_buffer *buf = cairo_buffer_from_surface_region(
             surface, regions[i].x, regions[i].y, regions[i].width, regions[i].height);
 
-        if (!buf) {
+        if (buf == NULL) {
             wlr_log(WLR_ERROR, "Failed to create buffer for region %d\n", i);
             continue;
         }
 
-        scene_buffers[i] = wlr_scene_buffer_create(scene, buf);
+        out[i] = wlr_scene_buffer_create(scene, buf);
         wlr_buffer_drop(buf); // Transfer ownership to the scene buffer
     }
-
-    return scene_buffers;
 }
