@@ -305,10 +305,8 @@ class Qtile(CommandObject):
         # give everyone a little time to exit and write their state. but don't
         # sleep forever (1s).
         end = time.time() + 1
-        while time.time() < end:
-            await asyncio.sleep(0.1)
-            if len(self.normal_windows()) == 0:
-                break
+        while self.normal_windows() and time.time() < end:
+            await asyncio.sleep(0.01)
 
     @expose_command()
     def restart(self) -> None:

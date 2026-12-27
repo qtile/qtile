@@ -6,10 +6,12 @@ between test/conftest.py and test/backend/<backend>/conftest.py files.
 """
 
 import atexit
+import contextlib
 import ctypes
 import faulthandler
 import functools
 import itertools
+import json
 import logging
 import multiprocessing
 import os
@@ -17,6 +19,7 @@ import select
 import shlex
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -41,7 +44,9 @@ SECOND_HEIGHT = 480
 LOG_PIPE_BUFFER_SIZE = 128 * 1024
 
 max_sleep = 5.0
-sleep_time = 0.1
+sleep_time = 0.005
+
+WINDOW_SCRIPT = Path(__file__).parent / "scripts" / "window.py"
 
 # test/scripts/window.py opens the fifo named by this environment variable and
 # writes to it once its window has reached the display server. It is a path
@@ -96,10 +101,14 @@ def wait_for_ready(path, proc=None, timeout=10):
             os.close(pidfd)
 
 
+def window_argv(name, wm_class="TestWindow", wm_type="normal"):
+    """Arguments for test/scripts/window.py"""
+    return ["--name", wm_class, name, wm_type]
+
+
 def window_args(name, wm_class="TestWindow", wm_type="normal"):
-    """Arguments to run test/scripts/window.py"""
-    script = Path(__file__).parent / "scripts" / "window.py"
-    return [sys.executable, script.as_posix(), "--name", wm_class, name, wm_type]
+    """A command to run test/scripts/window.py"""
+    return [sys.executable, WINDOW_SCRIPT.as_posix(), *window_argv(name, wm_class, wm_type)]
 
 
 def window_command(name, **kwargs):
@@ -208,6 +217,141 @@ def can_connect_qtile(socket_path, *, ok=None):
     if val == "OK":
         return True
     return False
+
+
+class WindowZygote:
+    """Client for `scripts/window.py --zygote`, which forks test windows
+
+    Starting the interpreter and loading GTK is most of the cost of a test
+    window, and the suite starts ~1800 of them. The zygote pays for it once.
+    It is started on first use, and there is one per process, so one per
+    pytest-xdist worker.
+    """
+
+    def __init__(self):
+        self.sock = None
+        self.proc = None
+        self.env = None
+        self.statuses = {}
+
+    def _start(self):
+        ours, theirs = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
+        # Requests only carry how a child's environment differs from this one
+        self.env = os.environ.copy()
+        with theirs:
+            self.proc = subprocess.Popen(
+                [sys.executable, WINDOW_SCRIPT.as_posix(), "--zygote", str(theirs.fileno())],
+                env=self.env,
+                pass_fds=[theirs.fileno()],
+                stdin=subprocess.DEVNULL,
+            )
+        self.sock = ours
+
+    def _receive(self):
+        message, fds, _, _ = socket.recv_fds(self.sock, 1 << 16, 1)
+        if not message:
+            raise AssertionError("the test window zygote exited")
+        reply = json.loads(message)
+        if "status" in reply:
+            self.statuses[reply["pid"]] = reply["status"]
+        return reply, fds
+
+    def spawn(self, argv, env, pipes=False):
+        """Fork a `window.py` with `argv` and environment `env`
+
+        With `pipes`, its stdin and stdout are pipes, as with
+        `subprocess.Popen(stdin=PIPE, stdout=PIPE, text=True)`.
+        """
+        if self.sock is None:
+            self._start()
+
+        if pipes:
+            stdin_r, stdin_w = os.pipe()
+            stdout_r, stdout_w = os.pipe()
+            stdio = [stdin_r, stdout_w, 2]
+        else:
+            stdio = [0, 1, 2]
+        request = {
+            "argv": [str(a) for a in argv],
+            "env": {k: v for k, v in env.items() if self.env.get(k) != v},
+            "unset": [k for k in self.env if k not in env],
+        }
+        socket.send_fds(self.sock, [json.dumps(request).encode()], stdio)
+
+        reply, fds = self._receive()
+        while "status" in reply:
+            reply, fds = self._receive()
+        # a status left over from an earlier child that had the same pid
+        self.statuses.pop(reply["pid"], None)
+
+        proc = ForkedWindow(self, reply["pid"], fds[0])
+        if pipes:
+            os.close(stdin_r)
+            os.close(stdout_w)
+            proc.stdin = open(stdin_w, "w", buffering=1)
+            proc.stdout = open(stdout_r)
+        return proc
+
+    def exit_status(self, pid):
+        """The exit status of the child `pid`, which must have exited"""
+        while pid not in self.statuses:
+            self._receive()
+        return self.statuses.pop(pid)
+
+    def close(self):
+        if self.sock is not None:
+            self.sock.close()
+            self.proc.wait()
+            self.sock = self.proc = self.env = None
+            self.statuses.clear()
+
+
+class ForkedWindow:
+    """A window process forked by WindowZygote, standing in for subprocess.Popen
+
+    It is not our child, so it is watched through a pidfd, and its exit status
+    comes from the zygote.
+    """
+
+    def __init__(self, zygote, pid, pidfd):
+        self.zygote = zygote
+        self.pid = pid
+        self.pidfd = pidfd
+        self.returncode = None
+        self.stdin = None
+        self.stdout = None
+
+    def poll(self):
+        if self.returncode is None and select.select([self.pidfd], [], [], 0)[0]:
+            self._reap()
+        return self.returncode
+
+    def wait(self, timeout=None):
+        if self.returncode is None:
+            if not select.select([self.pidfd], [], [], timeout)[0]:
+                raise subprocess.TimeoutExpired(f"window.py (pid {self.pid})", timeout)
+            self._reap()
+        return self.returncode
+
+    def _reap(self):
+        self.returncode = self.zygote.exit_status(self.pid)
+        os.close(self.pidfd)
+
+    def send_signal(self, sig):
+        if self.returncode is None:
+            # like Popen, ignore a process that has exited but is not reaped yet
+            with contextlib.suppress(ProcessLookupError):
+                signal.pidfd_send_signal(self.pidfd, sig)
+
+    def terminate(self):
+        self.send_signal(signal.SIGTERM)
+
+    def kill(self):
+        self.send_signal(signal.SIGKILL)
+
+
+window_zygote = WindowZygote()
+atexit.register(window_zygote.close)
 
 
 class TestManager:
@@ -434,7 +578,24 @@ class TestManager:
         """
         if not args:
             raise AssertionError("Trying to run nothing! (missing arguments)")
+        return self._start_window(lambda env: subprocess.Popen(args, env=env, **kwargs))
 
+    def fork_window(self, *argv, pipes=False):
+        """Like create_window_process(), for test/scripts/window.py `argv`
+
+        The process is forked by the WindowZygote, which is much faster than
+        starting it. With `pipes`, its stdin and stdout are text pipes.
+        QTILE_TEST_FORK_WINDOWS=0 starts it as a plain subprocess instead.
+        """
+        if os.environ.get("QTILE_TEST_FORK_WINDOWS", "1") == "0":
+            kwargs = {"stdin": subprocess.PIPE, "stdout": subprocess.PIPE, "text": True}
+            return self.create_window_process(
+                sys.executable, WINDOW_SCRIPT.as_posix(), *argv, **(kwargs if pipes else {})
+            )
+        return self._start_window(lambda env: window_zygote.spawn(argv, env, pipes))
+
+    def _start_window(self, start):
+        """Run `start(env)` to start a window process, and wait for its window"""
         before = {w["id"] for w in self.c.windows()}
         fifo = ready_fifo()
         # Ensure the client only uses the test display
@@ -443,7 +604,7 @@ class TestManager:
         env.pop("WAYLAND_DISPLAY", None)
         env.update(self.backend.env)
         env[READY_FIFO_ENV] = fifo.as_posix()
-        proc = subprocess.Popen(args, env=env, **kwargs)
+        proc = start(env)
         self.testwindows.append(proc)
 
         try:
@@ -496,8 +657,7 @@ class TestManager:
         """
         os.environ.pop("GDK_BACKEND", None)
         wmclass = "dialog" if floating else "TestWindow"
-        args = window_args(name, wmclass, wm_type)
-        kwargs = {}
+        args = window_argv(name, wmclass, wm_type)
         if new_title:
             args += ["--new-title", new_title]
         if urgent:
@@ -510,8 +670,7 @@ class TestManager:
         if print_clicks:
             args.append("--print-clicks")
             # window.py exits on EOF on stdin in this mode, so give it a pipe
-            kwargs = {"stdin": subprocess.PIPE, "stdout": subprocess.PIPE, "text": True}
-        return self.create_window_process(*args, **kwargs)
+        return self.fork_window(*args, pipes=print_clicks)
 
     def test_notification(self, name="notification"):
         return self.test_window(name, wm_type="notification")
