@@ -39,25 +39,50 @@ class SyncClient:
         try:
             asyncio.get_running_loop()
         except RuntimeError:
-            return asyncio.run(self._send_once(msg))
+            return asyncio.run(_send_command_once(self.socket_path, msg, self.timeout))
         raise RuntimeError(
             "SyncClient.send() cannot be called from a running event loop; use AsyncClient"
         )
 
-    async def _send_once(self, msg: tuple) -> IPCReplyMessage:
-        client = AsyncClient(self.socket_path)
-        try:
-            await asyncio.wait_for(client.connect(), timeout=self.timeout)
-            return await client.command(IPCCommandMessage(*msg))
-        finally:
-            await client.close()
+
+async def _send_command_once(
+    socket_path: str,
+    msg: tuple,
+    timeout: float,
+) -> IPCReplyMessage:
+    reader: asyncio.StreamReader | None = None
+    writer: asyncio.StreamWriter | None = None
+    try:
+        conn = await asyncio.wait_for(
+            asyncio.open_unix_connection(path=socket_path),
+            timeout=timeout,
+        )
+        reader, writer = conn
+        stream = IPCStreamIO(reader, writer)
+
+        await stream.write_message(IPCCommandMessage(*msg))
+        response = await stream.read_message(timeout=10.0)
+        if not isinstance(response, IPCReplyMessage):
+            raise IPCError("Expected a reply message from the server")
+        return response
+    except (ConnectionRefusedError, FileNotFoundError) as exc:
+        raise IPCError(f"Could not open {socket_path}") from exc
+    except TimeoutError as exc:
+        raise IPCError("Connection to server timed out") from exc
+    finally:
+        if writer is not None:
+            writer.close()
+            try:
+                await writer.wait_closed()
+            except OSError:
+                pass
 
 
 Client = SyncClient
 
 
 class AsyncClient:
-    def __init__(self, socket_path: str) -> None:
+    def __init__(self, socket_path: str, connect_timeout: float = 3.0) -> None:
         """Create a new asynchronous IPC client
 
         Parameters
@@ -65,23 +90,41 @@ class AsyncClient:
         socket_path: str
             The file path to the file that is used to open the connection to
             the running IPC server.
+        connect_timeout: float
+            Timeout in seconds when opening the Unix domain socket.
         """
         self.socket_path = socket_path
+        self.connect_timeout = connect_timeout
         self.stream: IPCStreamIO | None = None
         self.listen_task: asyncio.Task | None = None
         self.listening = False
+        self._lock = asyncio.Lock()
 
-    async def connect(self):
+    async def connect(self) -> None:
         """Open the unix domain socket connection to the IPC server"""
+        reader: asyncio.StreamReader | None = None
+        writer: asyncio.StreamWriter | None = None
         try:
-            reader, writer = await asyncio.wait_for(
-                asyncio.open_unix_connection(path=self.socket_path), timeout=3
+            conn = await asyncio.wait_for(
+                asyncio.open_unix_connection(path=self.socket_path),
+                timeout=self.connect_timeout,
             )
+            reader, writer = conn
             self.stream = IPCStreamIO(reader, writer)
-        except (ConnectionRefusedError, FileNotFoundError):
-            raise IPCError(f"Could not open {self.socket_path}")
-        except TimeoutError:
-            raise IPCError("Connection to server timed out")
+
+        except (ConnectionRefusedError, FileNotFoundError) as exc:
+            raise IPCError(f"Could not open {self.socket_path}") from exc
+        except TimeoutError as exc:
+            raise IPCError("Connection to server timed out") from exc
+        except Exception:
+            if writer is not None:
+                writer.close()
+                try:
+                    await writer.wait_closed()
+                except OSError:
+                    pass
+            self.stream = None
+            raise
 
     def is_connected(self) -> bool:
         return self.stream is not None
@@ -91,18 +134,21 @@ class AsyncClient:
         if self.stream is None:
             raise IPCError("AsyncClient is not connected, use 'async with' or call 'connect'")
 
-        try:
-            await self.stream.write_message(message)
+        async with self._lock:
+            if self.stream is None:
+                raise IPCError("AsyncClient is not connected, use 'async with' or call 'connect'")
+            try:
+                await self.stream.write_message(message)
 
-            response = await self.stream.read_message(timeout=10.0)
-            if not isinstance(response, IPCReplyMessage):
-                raise IPCError("Expected a reply message from the server")
+                response = await self.stream.read_message(timeout=10.0)
+                if not isinstance(response, IPCReplyMessage):
+                    raise IPCError("Expected a reply message from the server")
 
-            return response
-        except TimeoutError:
-            raise IPCError("Server not responding")
+                return response
+            except TimeoutError as exc:
+                raise IPCError("Server not responding") from exc
 
-    async def _listen_loop(self, callback: Callable[[IPCMessage], Any]):
+    async def _listen_loop(self, callback: Callable[[IPCMessage], Any]) -> None:
         """Continuously listen for incoming messages pushed by the server (broadcasts/events)."""
         try:
             while self.listening and self.stream is not None:
@@ -116,8 +162,8 @@ class AsyncClient:
         except asyncio.CancelledError:
             pass
         except Exception:
-            if self.stream:
-                await self.close()
+            if self.stream is not None:
+                await self._close_stream()
         finally:
             self.listening = False
 
@@ -147,7 +193,7 @@ class AsyncClient:
         self.listening = True
         self.listen_task = create_task(self._listen_loop(callback))
 
-    async def stop_listening(self):
+    async def stop_listening(self) -> None:
         self.listening = False
         if self.listen_task is not None:
             self.listen_task.cancel()
@@ -160,16 +206,21 @@ class AsyncClient:
     async def events_unsubscribe(self) -> IPCReplyMessage:
         return await self.send(IPCEventsUnsubscribeMessage())
 
-    async def close(self):
-        await self.stop_listening()
-
+    async def _close_stream(self) -> None:
         if self.stream is not None:
-            await self.stream.close()
-            self.stream = None
+            try:
+                await self.stream.close()
+            finally:
+                self.stream = None
 
-    async def __aenter__(self):
+    async def close(self) -> None:
+        await self.stop_listening()
+        async with self._lock:
+            await self._close_stream()
+
+    async def __aenter__(self) -> AsyncClient:
         await self.connect()
         return self
 
-    async def __aexit__(self, _exc_type, _exc, _tb):
+    async def __aexit__(self, _exc_type, _exc, _tb) -> None:
         await self.close()
