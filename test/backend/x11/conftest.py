@@ -299,6 +299,12 @@ class XBackend(Backend):
             self.fake_button_press(button)
             self.fake_button_release(button)
 
+    def wait_for_xid(self, wid):
+        """Wait for qtile to manage a window mapped by the test's own X connection"""
+        self.manager.c.sync()
+        wids = [w["id"] for w in self.manager.c.windows()]
+        assert wid in wids, f"window {wid} has not appeared"
+
     def get_all_windows(self):
         """Get a list of all windows in ascending order of Z position"""
         conn = Connection(self.env["DISPLAY"])

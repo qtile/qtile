@@ -21,55 +21,46 @@ idle_config = pytest.mark.parametrize("wmanager", [IdleConfig], indirect=True)
 pytestmark = pytest.mark.parametrize("test_client", ["idle-client"], indirect=True)
 
 
+# These tests use an idle timeout of 0, for which the compositor doesn't start a
+# timer: the client is idle as soon as it subscribes, and again right after any
+# activity. Every idle-client command does a round trip before its "OK", so
+# whatever the compositor has sent by then is printed first. Together that makes
+# the exact sequence of events predictable, with nothing to wait for.
+
+
 def test_idle_notify(wmanager, test_client):
     """Test idle messages sent by compositor to clients."""
-    # Request idle notification timer
-    test_client.assert_ok("watch 100")
+    assert test_client.send_read_ok("watch 0") == ["idled"]
 
-    # Confirm client receives idle message
-    test_client.assert_line("idled")
-
-    # Trigger activity and verify resumed message
+    # Activity resumes the client, which then immediately goes idle again
     wmanager.c.core.idle_notify_activity()
-    wmanager.c.core.flush()
-    test_client.assert_line("resumed")
+    assert test_client.send_read_ok("sync") == ["resumed", "idled"]
 
-    # Unsubscribe notification timer
-    test_client.assert_ok("unwatch")
-
-    # Idle notify timeout was 100ms so we wait for 200ms and confirm
-    # there's no IDLED event
-    test_client.assert_no_text()
+    # No more messages once unsubscribed
+    assert test_client.send_read_ok("unwatch") == []
+    wmanager.c.core.idle_notify_activity()
+    assert test_client.send_read_ok("sync") == []
 
 
 def test_idle_inhibit_client(wmanager, test_client):
     """Test idle messages not sent by compositor to clients when inhibited."""
-    # Request an inhibitor before idle notification timer
-    test_client.assert_ok("inhibit")
-    test_client.assert_ok("watch 100")
-
-    # Inhibited so no messages
-    test_client.assert_no_text()
+    assert test_client.send_read_ok("inhibit") == []
+    assert test_client.send_read_ok("watch 0") == []
 
     # Remove inhibitor and verify we now get idle messages
-    test_client.assert_ok("uninhibit")
-    test_client.assert_line("idled")
+    assert test_client.send_read_ok("uninhibit") == ["idled"]
 
 
 def test_idle_inhibit_qtile(wmanager, test_client):
     """
     Test idle messages not sent by compositor to clients when using internal inhibitor.
     """
-    # Request an inhibitor before idle notification timer
     wmanager.c.core.set_idle_inhibitor()
-    test_client.assert_ok("watch 100")
-
-    # Inhibited so no messages
-    test_client.assert_no_text()
+    assert test_client.send_read_ok("watch 0") == []
 
     # Remove inhibitor and verify we now get idle messages
     wmanager.c.core.remove_idle_inhibitor()
-    test_client.assert_line("idled")
+    assert test_client.send_read_ok("sync") == ["idled"]
 
 
 @idle_config

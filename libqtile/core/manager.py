@@ -28,6 +28,7 @@ from libqtile.command.base import (
     CommandException,
     CommandObject,
     ItemT,
+    allow_when_locked,
     expose_command,
 )
 from libqtile.command.client import InteractiveCommandClient
@@ -257,7 +258,7 @@ class Qtile(CommandObject):
                 LoopContext(signals),
                 ipc.Server(
                     self._prepare_socket_path(self.socket_path),
-                    self.server.call,
+                    self.ipc_call,
                 ),
             ):
                 await self._stopped_event.wait()
@@ -266,6 +267,23 @@ class Qtile(CommandObject):
         finally:
             self.finalize()
             self.core.remove_listener()
+
+    def ipc_call(self, req: Any) -> Any:
+        """Handle an IPC command, then process any backend events it left
+        queued.
+
+        A command handler that waits for a reply from the backend (e.g. an X
+        round trip) makes the backend's library read everything waiting on
+        the connection, including events, which it queues internally. That
+        leaves the fd empty, so the event loop's reader callback never fires
+        for those events and they sit unprocessed until some unrelated
+        traffic arrives. Every other callback goes through call_soon /
+        call_later, which already flush; IPC is the one path that didn't.
+        """
+        try:
+            return self.server.call(req)
+        finally:
+            self.core.flush()
 
     def stop(self, exitcode: int = 0) -> None:
         hook.fire("shutdown")
@@ -1534,11 +1552,14 @@ class Qtile(CommandObject):
         return "OK"
 
     @expose_command()
+    @allow_when_locked
     def sync(self) -> None:
         """
-        Sync the backend's event queue. Should only be used for development.
+        Drain the backend's event queue, processing everything currently pending
+        and briefly waiting for any events that result (e.g. another process
+        reacting to something we just did) to settle. Mainly useful for tests.
         """
-        self.core.flush()
+        base.drain_fd(self.core.fd, self.core.flush)
 
     @expose_command()
     def to_screen(self, n: int) -> None:
