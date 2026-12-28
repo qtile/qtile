@@ -36,7 +36,7 @@ from dbus_fast.auth import Authenticator
 from dbus_fast.constants import MessageType, PropertyAccess
 from dbus_fast.glib.message_bus import MessageBus, _AuthLineSource
 from dbus_fast.service import ServiceInterface, dbus_property, method, signal
-from gi.repository import GLib
+from gi.repository import GdkPixbuf, GLib
 
 # Imported by import_gtk(), once the environment points at the display server:
 # importing Gdk already connects to it (PyGObject's override calls
@@ -274,7 +274,9 @@ def build_window(args):
         os.path.join(os.path.dirname(__file__), "../../libqtile/resources", "logo.png")
     )
     if os.path.isfile(icon):
-        win.set_icon_from_file(icon)
+        # Small on purpose: qtile converts _NET_WM_ICON pixel by pixel in
+        # Python, which takes ~40 ms for the logo at its full 400x202
+        win.set_icon(GdkPixbuf.Pixbuf.new_from_file_at_size(icon, 16, 16))
 
     if args.type == "notification":
         if os.environ["GDK_BACKEND"] == "wayland":
