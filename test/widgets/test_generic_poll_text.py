@@ -2,6 +2,7 @@ import pytest
 
 import libqtile
 from libqtile.widget import gen_poll_url, generic_poll_text
+from test.helpers import Retry
 
 
 def test_gen_poll_text():
@@ -91,4 +92,11 @@ def test_gen_poll_command(manager_nospawn, minimal_conf_noscreen):
     config.screens = [libqtile.config.Screen(top=libqtile.bar.Bar([gpcommand], 10))]
     manager_nospawn.start(config)
     command = manager_nospawn.c.widget["genpollcommand"]
-    assert command.info()["text"] == "hello"
+
+    # the command runs in the background once qtile has started
+    @Retry(ignore_exceptions=(RuntimeError,))
+    def wait_for_text():
+        if command.info()["text"] != "hello":
+            raise RuntimeError(command.info()["text"])
+
+    wait_for_text()

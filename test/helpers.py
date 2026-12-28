@@ -8,6 +8,7 @@ between test/conftest.py and test/backend/<backend>/conftest.py files.
 import atexit
 import contextlib
 import ctypes
+import ctypes.util
 import faulthandler
 import functools
 import itertools
@@ -27,6 +28,8 @@ import time
 import traceback
 from abc import ABCMeta, abstractmethod
 from pathlib import Path
+
+import cffi.api
 
 from libqtile import command, config, ipc, layout, pangocffi
 from libqtile.backend import base
@@ -229,6 +232,27 @@ class BlockingClient(ipc.Client):
             except TimeoutError:
                 raise ipc.IPCError("Server not responding")
         return ipc._IPC.unpack(bytes(data), is_json=self.is_json)[0]
+
+
+class CommandInterface(command.interface.IPCCommandInterface):
+    """An IPC command interface that checks each command only once
+
+    The interactive client asks qtile for its list of commands before every
+    single call, only to raise SelectError early if the command is missing.
+    Commands belong to classes, so what one qtile had the next one has too. If
+    a layout or widget lacks a command that another had, qtile still says so,
+    as a CommandError when the command is called.
+    """
+
+    known = set()
+
+    def has_command(self, node, command):
+        key = tuple(name for name, _ in node.selectors), command
+        if key not in self.known:
+            if not super().has_command(node, command):
+                return False
+            self.known.add(key)
+        return True
 
 
 @Retry(ignore_exceptions=(ipc.IPCError,), return_on_fail=True)
@@ -516,6 +540,65 @@ def x11_drain(fd, dispatch, **kwargs):
 base_drain_fd = base.drain_fd
 
 
+class StartupCaches:
+    """Do once, before forking, what every forked qtile would do again
+
+    qtile only pays for these at startup, but the suite starts it ~900 times,
+    each time from a pytest process that has never done them:
+
+    - cffi parses every C type string it meets with pycparser, at ~5 ms each,
+      and caches the result on the FFI object.
+    - ctypes.util.find_library() runs ld and gcc.
+
+    Each qtile reports the types it had to parse over a pipe, and we parse them
+    here, so that the next one inherits them.
+    """
+
+    def __init__(self):
+        self.pipe = None
+
+    def before_fork(self):
+        if self.pipe is None:
+            r, w = os.pipe()
+            os.set_blocking(r, False)
+            os.set_blocking(w, False)
+            self.pipe = r, w
+            ctypes.util.find_library = functools.cache(ctypes.util.find_library)
+            ctypes.util.find_library("xcb-cursor")
+        try:
+            learnt = os.read(self.pipe[0], 1 << 16)
+        except BlockingIOError:
+            return
+        # fork() keeps addresses, so an FFI object has the same id() on both sides
+        ffis = {
+            id(value): value
+            for module in list(sys.modules.values())
+            for value in list(getattr(module, "__dict__", {}).values())
+            if type(value) is cffi.api.FFI
+        }
+        for line in learnt.splitlines():
+            ffi_id, cdecl = json.loads(line)
+            if ffi_id in ffis:
+                ffis[ffi_id].typeof(cdecl)
+
+    def in_child(self):
+        """Report the C types that this process has to parse"""
+        parse = cffi.api.FFI._typeof_locked
+
+        def report(ffi, cdecl):
+            if cdecl not in ffi._parsed_types:
+                # The pipe is shared, but writes this small are atomic. If it is
+                # full, the type is simply reported by a later qtile.
+                with contextlib.suppress(BlockingIOError):
+                    os.write(self.pipe[1], json.dumps([id(ffi), cdecl]).encode() + b"\n")
+            return parse(ffi, cdecl)
+
+        cffi.api.FFI._typeof_locked = report
+
+
+startup_caches = StartupCaches()
+
+
 class TestManager:
     """Spawn a Qtile instance
 
@@ -604,9 +687,18 @@ class TestManager:
         readlogs, writelogs = os.pipe()
         rpipe, wpipe = multiprocessing.Pipe()
 
+        startup_caches.before_fork()
+
+        class Server(ipc.Server):
+            async def start(self):
+                await super().start()
+                wpipe.send(None)
+
         def run_qtile():
             try:
                 rpipe.close()
+                startup_caches.in_child()
+                ipc.Server = Server
                 os.close(readlogs)
                 os.environ.pop("DISPLAY", None)
                 os.environ.pop("WAYLAND_DISPLAY", None)
@@ -659,19 +751,22 @@ class TestManager:
         os.close(writelogs)
         self.logspipe = readlogs
 
-        # First, wait for socket to appear
+        # First, wait for the IPC server to start, or for a traceback
         try:
-            if can_connect_qtile(self.sockfile, ok=lambda: not rpipe.poll()):
+            error = "timed out"
+            if rpipe.poll(max_sleep):
+                try:
+                    error = rpipe.recv()
+                except EOFError:
+                    error = "qtile exited"
+            if error is None:
                 ipc_client = BlockingClient(self.sockfile)
-                ipc_command = command.interface.IPCCommandInterface(ipc_client)
+                ipc_command = CommandInterface(ipc_client)
                 self.c = command.client.InteractiveCommandClient(ipc_command)
                 self.backend.configure(self)
                 return
             self._dump_logs("qtile failed to start; captured std* output:")
-            if rpipe.poll(0.1):
-                error = rpipe.recv()
-                raise AssertionError(f"Error launching qtile, traceback:\n{error}")
-            raise AssertionError("Error launching qtile")
+            raise AssertionError(f"Error launching qtile, traceback:\n{error}")
         finally:
             rpipe.close()
 
