@@ -205,12 +205,37 @@ class Backend(metaclass=ABCMeta):
         """Get a list of all windows in ascending order of Z position"""
 
 
+class BlockingClient(ipc.Client):
+    """An IPC client on a plain blocking socket
+
+    ipc.Client starts and tears down an asyncio event loop for every message,
+    and the tests send tens of thousands of them.
+    """
+
+    def send(self, msg):
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+            sock.settimeout(10)
+            try:
+                sock.connect(self.socket_path)
+            except (ConnectionRefusedError, FileNotFoundError):
+                raise ipc.IPCError(f"Could not open {self.socket_path}")
+            try:
+                sock.sendall(ipc._IPC.pack(msg, is_json=self.is_json))
+                sock.shutdown(socket.SHUT_WR)
+                data = bytearray()
+                while chunk := sock.recv(1 << 16):
+                    data += chunk
+            except TimeoutError:
+                raise ipc.IPCError("Server not responding")
+        return ipc._IPC.unpack(bytes(data), is_json=self.is_json)[0]
+
+
 @Retry(ignore_exceptions=(ipc.IPCError,), return_on_fail=True)
 def can_connect_qtile(socket_path, *, ok=None):
     if ok is not None and not ok():
         raise AssertionError()
 
-    ipc_client = ipc.Client(socket_path)
+    ipc_client = BlockingClient(socket_path)
     ipc_command = command.interface.IPCCommandInterface(ipc_client)
     client = command.client.InteractiveCommandClient(ipc_command)
     val = client.status()
@@ -599,7 +624,7 @@ class TestManager:
         # First, wait for socket to appear
         try:
             if can_connect_qtile(self.sockfile, ok=lambda: not rpipe.poll()):
-                ipc_client = ipc.Client(self.sockfile)
+                ipc_client = BlockingClient(self.sockfile)
                 ipc_command = command.interface.IPCCommandInterface(ipc_client)
                 self.c = command.client.InteractiveCommandClient(ipc_command)
                 self.backend.configure(self)
