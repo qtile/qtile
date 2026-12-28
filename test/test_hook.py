@@ -729,7 +729,7 @@ def test_screen_change_debounce(manager_nospawn):
     assert_inc_calls(2)
 
     # and no further firings straggle in afterwards
-    time.sleep(2)
+    time.sleep(2 * DebounceConfig.screen_change_debounce_timeout)
     assert manager_nospawn.screen_change_calls.value == 2
 
 

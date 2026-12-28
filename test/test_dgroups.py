@@ -3,7 +3,7 @@ import time
 import pytest
 
 import libqtile
-from test.helpers import window_command
+from test.helpers import Retry, window_command
 
 
 class DGroupsConfig(libqtile.confreader.Config):
@@ -61,8 +61,8 @@ def test_dgroup_persist(manager):
     # close window
     manager.kill_window(one)
 
-    # wait for window to close and group to NOT be destroyed
-    time.sleep(2)
+    # an empty group is destroyed after 1 s, unless it persists
+    time.sleep(1.2)
 
     # check if dgroup still exists
     assert len(manager.c.get_groups()) == 3
@@ -83,11 +83,13 @@ def test_dgroup_nonpersist(manager):
     # close window
     manager.kill_window(one)
 
-    # wait for window to close and group to be destroyed
-    time.sleep(2)
+    # an empty group is destroyed after 1 s
+    @Retry(ignore_exceptions=(RuntimeError,))
+    def assert_destroyed():
+        if len(manager.c.get_groups()) != 2:
+            raise RuntimeError("group still exists")
 
-    # check if dgroup does not exist anymore
-    assert len(manager.c.get_groups()) == 2
+    assert_destroyed()
 
 
 @dgroups_spawn_config
