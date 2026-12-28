@@ -51,6 +51,7 @@ max_sleep = 5.0
 sleep_time = 0.005
 
 WINDOW_SCRIPT = Path(__file__).parent / "scripts" / "window.py"
+XWINDOW_SCRIPT = WINDOW_SCRIPT.with_name("xwindow.py")
 
 # test/scripts/window.py opens the fifo named by this environment variable and
 # writes to it once its window has reached the display server. It is a path
@@ -278,19 +279,20 @@ class WindowZygote:
     pytest-xdist worker.
     """
 
-    def __init__(self):
+    def __init__(self, script):
+        self.script = script
         self.sock = None
         self.proc = None
         self.env = None
         self.statuses = {}
 
-    def _start(self):
+    def _start(self, env):
         ours, theirs = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
         # Requests only carry how a child's environment differs from this one
-        self.env = os.environ.copy()
+        self.env = env.copy()
         with theirs:
             self.proc = subprocess.Popen(
-                [sys.executable, WINDOW_SCRIPT.as_posix(), "--zygote", str(theirs.fileno())],
+                [sys.executable, self.script.as_posix(), "--zygote", str(theirs.fileno())],
                 env=self.env,
                 pass_fds=[theirs.fileno()],
                 stdin=subprocess.DEVNULL,
@@ -313,7 +315,7 @@ class WindowZygote:
         `subprocess.Popen(stdin=PIPE, stdout=PIPE, text=True)`.
         """
         if self.sock is None:
-            self._start()
+            self._start(env)
 
         if pipes:
             stdin_r, stdin_w = os.pipe()
@@ -403,8 +405,11 @@ class ForkedWindow:
         self.send_signal(signal.SIGKILL)
 
 
-window_zygote = WindowZygote()
+window_zygote = WindowZygote(WINDOW_SCRIPT)
 atexit.register(window_zygote.close)
+
+xwindow_zygote = WindowZygote(XWINDOW_SCRIPT)
+atexit.register(xwindow_zygote.close)
 
 
 class ClientPool:
@@ -945,6 +950,10 @@ class TestManager:
         if print_clicks:
             args.append("--print-clicks")
             # window.py exits on EOF on stdin in this mode, so give it a pipe
+
+        plain = not (new_title or urgent or export_sni or print_clicks)
+        if plain and self.backend.name == "x11":
+            return self._start_window(lambda env: xwindow_zygote.spawn(args, env))
 
         # Pooled clients have already realized a window, and their stdin is
         # used up by the time they map one

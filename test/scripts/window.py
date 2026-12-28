@@ -12,19 +12,15 @@ where <type> is "normal" or "notification"
 The window will close itself if it receives a key press when launched with --urgent.
 
 The test suite starts most windows through `python window.py --zygote <fd>`
-instead, see zygote().
+instead, see zygote.py.
 """
 # flake8: noqa
 
 import argparse
 import json
 import os
-import select
-import signal as signals
-import socket
 import subprocess
 import sys
-import traceback
 from pathlib import Path
 
 import gi
@@ -407,92 +403,18 @@ def main(argv):
     Gdk.Display.get_default().sync()
 
 
-def zygote(fd):
-    """Fork a window for every request received on the socket `fd`
-
-    Starting the interpreter and loading GTK and its dependencies is most of
-    the cost of a window, and the test suite starts ~1800 of them, so the
-    zygote does all of it once and then forks. It must not connect to a display
-    server (that happens in each child, see import_gtk()), which also means its
-    children work with whichever display server the request names, including
-    a compositor started after the zygote.
-
-    A request is a JSON object {"argv": [...], "env": {...}, "unset": [...]},
-    where "env" and "unset" are how the child's environment differs from the
-    zygote's, along with the child's stdin, stdout and stderr as file
-    descriptors. The reply is
-    {"pid": pid}, along with a pidfd for the child. When a child exits, the
-    zygote reaps it and sends {"pid": pid, "status": exit code}. The zygote
-    exits once the other end of the socket is closed.
-    """
-    # a Ctrl-C in the terminal is for the test run, which closes the socket
-    signals.signal(signals.SIGINT, signals.SIG_IGN)
-    sock = socket.socket(fileno=fd)
-
-    # Load the typelibs: the Python side of a later `import Gtk` is then cheap
+def load_typelibs():
+    """Make the Python side of a later `import Gtk` cheap, without running it"""
     repository = gi.Repository.get_default()
     repository.require("Gdk", "3.0", 0)
     repository.require("Gtk", "3.0", 0)
 
-    children = {}  # pidfd -> pid
-    while True:
-        readable, _, _ = select.select([sock, *children], [], [])
-        for ready in readable:
-            if ready is not sock:
-                pid = children.pop(ready)
-                os.close(ready)
-                _, status = os.waitpid(pid, 0)
-                reply = {"pid": pid, "status": os.waitstatus_to_exitcode(status)}
-                sock.send(json.dumps(reply).encode())
-                continue
-
-            message, fds, _, _ = socket.recv_fds(sock, 1 << 16, 3)
-            if not message:
-                return
-            request = json.loads(message)
-            sys.stdout.flush()
-            sys.stderr.flush()
-            pid = os.fork()
-            if pid == 0:
-                sock.close()
-                for pidfd in children:
-                    os.close(pidfd)
-                run_child(request, fds)
-            for stdio in fds:
-                os.close(stdio)
-            pidfd = os.pidfd_open(pid)
-            children[pidfd] = pid
-            socket.send_fds(sock, [json.dumps({"pid": pid}).encode()], [pidfd])
-
-
-def run_child(request, stdio):
-    """Become the window that `request` asks for, in a child of the zygote"""
-    status = 1
-    try:
-        signals.signal(signals.SIGINT, signals.default_int_handler)
-        for target, fd in enumerate(stdio):
-            os.dup2(fd, target)
-            os.close(fd)
-        for name in request["unset"]:
-            os.environ.pop(name, None)
-        os.environ.update(request["env"])
-        main(request["argv"])
-        status = 0
-    except SystemExit as e:
-        status = e.code if isinstance(e.code, int) else int(e.code is not None)
-    except BaseException:
-        traceback.print_exc()
-    finally:
-        # skip the zygote's own cleanup (atexit handlers and the like)
-        try:
-            sys.stdout.flush()
-            sys.stderr.flush()
-        finally:
-            os._exit(status)
-
 
 if __name__ == "__main__":
     if sys.argv[1:2] == ["--zygote"]:
-        zygote(int(sys.argv[2]))
+        from zygote import zygote
+
+        load_typelibs()
+        zygote(int(sys.argv[2]), main)
     else:
         main(sys.argv[1:])
