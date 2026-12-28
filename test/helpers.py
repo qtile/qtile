@@ -546,6 +546,33 @@ def x11_drain(fd, dispatch, **kwargs):
 base_drain_fd = base.drain_fd
 
 
+def run_qtile_command(*argv):
+    """Run the `qtile` command line `argv`, and return its exit code and stdout
+
+    This forks instead of starting an interpreter, so libqtile, and libcst for
+    the migrations, are only imported once. It is still a process of its own:
+    loading a config leaves modules behind.
+    """
+    from libqtile.scripts import main
+
+    with tempfile.TemporaryFile() as out:
+
+        def run():
+            os.dup2(out.fileno(), 1)
+            sys.stdout = open(1, "w", closefd=False)
+            sys.argv = ["qtile", *map(str, argv)]
+            main.main()
+            sys.stdout.flush()
+
+        # Not os.fork(): from Python 3.15 on it raises if warnings are errors,
+        # as they are for our own modules, and pytest has other threads.
+        proc = multiprocessing.get_context("fork").Process(target=run)
+        proc.start()
+        proc.join()
+        out.seek(0)
+        return proc.exitcode, out.read().decode()
+
+
 class StartupCaches:
     """Do once, before forking, what every forked qtile would do again
 

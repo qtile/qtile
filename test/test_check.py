@@ -1,12 +1,12 @@
 import os
 import platform
 import shutil
-import subprocess
-import sys
 import tempfile
 import textwrap
 
 import pytest
+
+from test.helpers import run_qtile_command
 
 
 def is_cpython():
@@ -25,17 +25,15 @@ def run_qtile_check(config):
     # make sure we have mypy so we can type check the config
     if shutil.which("mypy") is None:
         raise Exception("missing mypy in test environment")
-    cmd = os.path.join(os.path.dirname(__file__), "..", "libqtile", "scripts", "main.py")
-    argv = [sys.executable, cmd, "check", "-c", config]
-    try:
-        newenv = os.environ.copy()
-        old_pp = newenv.get("PYTHONPATH", "")
-        newenv["PYTHONPATH"] = os.path.join(os.path.dirname(__file__), "..") + ":" + old_pp
-        subprocess.check_call(argv, env=newenv)
-    except subprocess.CalledProcessError:
-        return False
-    else:
-        return True
+    # mypy and stubtest have to find libqtile
+    root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+    path = os.pathsep.join(filter(None, [root, os.environ.get("PYTHONPATH")]))
+    with pytest.MonkeyPatch.context() as env:
+        env.setenv("PYTHONPATH", path)
+        # next to mypy's own cache, rather than in the user's ~/.cache
+        env.setenv("XDG_CACHE_HOME", os.path.join(root, ".mypy_cache"))
+        returncode, _ = run_qtile_command("check", "-c", config)
+    return returncode == 0
 
 
 def test_check_default_config():
