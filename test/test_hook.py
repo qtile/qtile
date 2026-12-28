@@ -735,8 +735,11 @@ def test_screen_change_debounce(manager_nospawn):
 
 @pytest.mark.usefixtures("hook_fixture")
 def test_screen_change(manager_nospawn):
+    # the socket answers before the hook has fired
+    @Retry(ignore_exceptions=(RuntimeError,))
     def assert_min_calls(num: int):
-        assert manager_nospawn.screen_change_calls.value >= num
+        if manager_nospawn.screen_change_calls.value < num:
+            raise RuntimeError("screen_change has not fired")
 
     def inc_screen_change_calls(event):
         manager_nospawn.screen_change_calls.value += 1
