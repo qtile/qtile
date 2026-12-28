@@ -300,6 +300,9 @@ class WindowZygote:
 
     def close(self):
         if self.sock is not None:
+            # shutdown, not just close: a forked qtile that is still around has
+            # inherited this socket and would keep it open
+            self.sock.shutdown(socket.SHUT_RDWR)
             self.sock.close()
             self.proc.wait()
             self.sock = self.proc = self.env = None
@@ -352,6 +355,104 @@ class ForkedWindow:
 
 window_zygote = WindowZygote()
 atexit.register(window_zygote.close)
+
+
+class ClientPool:
+    """A pool of pre-warmed `scripts/window.py` clients, forked by WindowZygote.
+
+    The zygote makes a client cheap to start, but the child still has to
+    connect to the display and realize a window. The pool gets that out of the
+    way before a test asks: a replacement client is started as soon as one is
+    handed out, so it warms up alongside the test that took its predecessor.
+
+    Clients are pooled per display and window class, since GTK fixes the
+    program class from `--name` when it is imported.
+    """
+
+    # Warm clients cost CPU up front. That is a win when cores are idle and a
+    # loss when they are not, so a machine with few cores can set
+    # QTILE_TEST_CLIENT_POOL=0 and go back to starting clients on demand.
+    #
+    # The pool is per process, so under pytest-xdist every worker has its own.
+    # The default is a budget for the whole run rather than per worker: with
+    # many workers the cores are already busy running tests, and a fixed size
+    # each would multiply the idle clients by the worker count.
+    size = int(
+        os.environ.get(
+            "QTILE_TEST_CLIENT_POOL",
+            max(1, 4 // int(os.environ.get("PYTEST_XDIST_WORKER_COUNT", 1))),
+        )
+    )
+
+    def __init__(self):
+        self.ready = {}
+
+    @staticmethod
+    def _key(env, wmclass):
+        return (
+            env.get("DISPLAY"),
+            env.get("WAYLAND_DISPLAY"),
+            env.get("GDK_BACKEND"),
+            wmclass,
+        )
+
+    @staticmethod
+    def _start(env, wmclass):
+        return window_zygote.spawn(["--name", wmclass, "--prewarm"], env, pipes=True)
+
+    def take(self, env, wmclass, args, extra_env=None):
+        """Return a client process that is mapping a window with `args`.
+
+        `extra_env` is applied to the client's environment once it is handed
+        out, for what is only known per window (such as its ready fifo).
+        """
+        key = self._key(env, wmclass)
+        # Clients of another display cannot be reused, and their server is
+        # gone, so drop them rather than keep them warm.
+        for stale in [k for k in self.ready if k[:2] != key[:2]]:
+            self._drain(self.ready.pop(stale))
+        queue = self.ready.setdefault(key, [])
+
+        # A client whose X server has gone away is dead but still queued.
+        proc = None
+        while queue and proc is None:
+            candidate = queue.pop(0)
+            if candidate.poll() is None:
+                proc = candidate
+            else:
+                candidate.stdin.close()
+                candidate.stdout.close()
+        if proc is None:
+            proc = self._start(env, wmclass)
+        # Refill first, so the new clients warm up while this test runs.
+        while len(queue) < self.size:
+            queue.append(self._start(env, wmclass))
+
+        if proc.stdout.readline() != "READY\n":
+            raise AssertionError("pooled test client did not start")
+        message = {"args": args, "env": extra_env or {}}
+        proc.stdin.write(json.dumps(message) + "\n")
+        proc.stdin.flush()
+        proc.stdin.close()
+        proc.stdout.close()
+        return proc
+
+    @staticmethod
+    def _drain(queue):
+        for proc in queue:
+            proc.kill()
+            proc.stdin.close()
+            proc.stdout.close()
+            proc.wait()
+
+    def close(self):
+        for queue in self.ready.values():
+            self._drain(queue)
+        self.ready.clear()
+
+
+client_pool = ClientPool()
+atexit.register(client_pool.close)
 
 
 class TestManager:
@@ -555,6 +656,12 @@ class TestManager:
 
             self.proc = None
 
+        # On Wayland qtile is the compositor, so pooled clients are connected
+        # to it and die with it. The next compositor reuses the display name,
+        # so they would not even look stale.
+        if self.backend.name == "wayland":
+            client_pool.close()
+
         for proc in self.testwindows[:]:
             proc.terminate()
             proc.wait()
@@ -579,6 +686,16 @@ class TestManager:
         if not args:
             raise AssertionError("Trying to run nothing! (missing arguments)")
         return self._start_window(lambda env: subprocess.Popen(args, env=env, **kwargs))
+
+    def pooled_window(self, *argv):
+        """Like fork_window(), with a client that is already warmed up"""
+
+        def start(env):
+            # the client was started before this window's fifo existed
+            fifo = env.pop(READY_FIFO_ENV)
+            return client_pool.take(env, argv[1], list(argv), {READY_FIFO_ENV: fifo})
+
+        return self._start_window(start)
 
     def fork_window(self, *argv, pipes=False):
         """Like create_window_process(), for test/scripts/window.py `argv`
@@ -670,6 +787,12 @@ class TestManager:
         if print_clicks:
             args.append("--print-clicks")
             # window.py exits on EOF on stdin in this mode, so give it a pipe
+
+        # Pooled clients have already realized a window, and their stdin is
+        # used up by the time they map one
+        pooled = wm_type == "normal" and not urgent and not export_sni and not print_clicks
+        if pooled and client_pool.size:
+            return self.pooled_window(*args)
         return self.fork_window(*args, pipes=print_clicks)
 
     def test_notification(self, name="notification"):

@@ -346,10 +346,24 @@ class XBackend(Backend):
         assert wid in wids, f"window {wid} has not appeared"
 
     def get_all_windows(self):
-        """Get a list of all windows in ascending order of Z position"""
+        """Get a list of all windows in ascending order of Z position
+
+        Windows that are neither on screen nor known to qtile are skipped: a
+        client that is connected but showing nothing (an idle ClientPool
+        client, say) owns a few of those. Unmapped windows qtile does know
+        about are kept, since a layout that shows one window at a time
+        (Max) unmaps the rest and tests still expect to see them here.
+        """
+        known = {w["id"] for w in self.manager.c.windows()} if self.manager else set()
         conn = Connection(self.env["DISPLAY"])
         root = conn.default_screen.root.wid
         q = conn.conn.core.QueryTree(root).reply()
-        wins = list(q.children)
+        # send every request before reading a reply, one round trip for all
+        cookies = [(wid, conn.conn.core.GetWindowAttributes(wid)) for wid in q.children]
+        wins = [
+            wid
+            for wid, cookie in cookies
+            if wid in known or cookie.reply().map_state == xcffib.xproto.MapState.Viewable
+        ]
         conn.finalize()
         return wins

@@ -175,7 +175,32 @@ def build_parser():
         action="store_true",
         help="Print 'button <n>' to stdout for each mouse press received",
     )
+    parser.add_argument(
+        "--prewarm",
+        dest="prewarm",
+        action="store_true",
+        help="Realize a throwaway window, print READY, then wait for a JSON "
+        "object with the actual arguments and environment on stdin",
+    )
     return parser
+
+
+def prewarm():
+    """Do what the first window of a process pays for, then wait for a request
+
+    The window is destroyed again: the theme and visual it loaded stay, while
+    the X window would show up for the tests that look at all windows.
+    """
+    win = Gtk.Window()
+    win.realize()
+    win.destroy()
+    print("READY", flush=True)
+    line = sys.stdin.readline()
+    if not line:
+        sys.exit(0)
+    request = json.loads(line)
+    os.environ.update(request["env"])
+    return request["args"]
 
 
 def setup_environment():
@@ -361,6 +386,8 @@ def main(argv):
     setup_environment()
     import_gtk(argv)
     args = build_parser().parse_args(argv)
+    if args.prewarm:
+        args = build_parser().parse_args(prewarm())
 
     win = build_window(args)
     win.show_all()
