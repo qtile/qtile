@@ -29,6 +29,7 @@ from abc import ABCMeta, abstractmethod
 from pathlib import Path
 
 from libqtile import command, config, ipc, layout, pangocffi
+from libqtile.backend import base
 from libqtile.confreader import Config
 from libqtile.core.manager import Qtile
 from libqtile.lazy import lazy
@@ -480,6 +481,41 @@ client_pool = ClientPool()
 atexit.register(client_pool.close)
 
 
+def x11_drain(fd, dispatch, **kwargs):
+    """drain_fd() for X11, which can ask the server instead of waiting
+
+    drain_fd() considers the queue settled once it has been quiet for 20 ms.
+    On X11 the reply to a request comes after every event that earlier requests
+    caused, so round trip until one brings no new events. The second quiet round
+    is for a client that has just exited: the server may only notice after
+    answering us. A short wait remains for clients that react to an event.
+    """
+    core = dispatch.__self__
+    handled = 0
+    handle_event = core.handle_event
+
+    def count(event):
+        nonlocal handled
+        handled += 1
+        return handle_event(event)
+
+    core.handle_event = count
+    try:
+        quiet = 0
+        deadline = time.monotonic() + 1
+        while quiet < 2 and time.monotonic() < deadline:
+            before = handled
+            core.conn.conn.core.GetInputFocus().reply()
+            dispatch()
+            quiet = quiet + 1 if handled == before else 0
+    finally:
+        del core.handle_event
+    base_drain_fd(fd, dispatch, settle=0.002)
+
+
+base_drain_fd = base.drain_fd
+
+
 class TestManager:
     """Spawn a Qtile instance
 
@@ -589,6 +625,8 @@ class TestManager:
                 # qtile would hang right after the compositor starts. Drop the
                 # inherited font map so this process builds its own.
                 pangocffi.reset_font_map()
+                if self.backend.name == "x11":
+                    base.drain_fd = x11_drain
                 kore = self.backend.create()
                 os.environ.update(self.backend.env)
                 from libqtile.core.lifecycle import lifecycle
