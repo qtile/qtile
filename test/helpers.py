@@ -11,6 +11,7 @@ import ctypes
 import ctypes.util
 import faulthandler
 import functools
+import gc
 import itertools
 import json
 import logging
@@ -581,10 +582,19 @@ class StartupCaches:
             for value in list(getattr(module, "__dict__", {}).values())
             if type(value) is cffi.api.FFI
         }
-        for line in learnt.splitlines():
-            ffi_id, cdecl = json.loads(line)
-            if ffi_id in ffis:
-                ffis[ffi_id].typeof(cdecl)
+        # typeof() holds a lock of the FFI object while it parses. If the garbage
+        # collector ran in there and freed a pango layout, looking up
+        # g_object_unref would wait for that same lock forever.
+        gc_was_enabled = gc.isenabled()
+        gc.disable()
+        try:
+            for line in learnt.splitlines():
+                ffi_id, cdecl = json.loads(line)
+                if ffi_id in ffis:
+                    ffis[ffi_id].typeof(cdecl)
+        finally:
+            if gc_was_enabled:
+                gc.enable()
 
     def in_child(self):
         """Report the C types that this process has to parse"""
@@ -759,7 +769,10 @@ class TestManager:
         # First, wait for the IPC server to start, or for a traceback
         try:
             error = "timed out"
-            if rpipe.poll(max_sleep):
+            # Not max_sleep: a group that spawns something blocks qtile until
+            # `qtile launch` has started, which takes seconds on a busy machine.
+            # Giving up leaves the spawned window to all the tests that follow.
+            if rpipe.poll(30):
                 try:
                     error = rpipe.recv()
                 except EOFError:
