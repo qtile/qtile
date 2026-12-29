@@ -2,7 +2,7 @@ import pytest
 
 import libqtile
 from libqtile.backend.base import drawer
-from test.helpers import BareConfig, TestManager
+from test.helpers import BareConfig, TestManager, client_pool
 
 
 def pytest_addoption(parser):
@@ -55,6 +55,10 @@ def xephyr(request, outputs):
     with x11_environment(outputs, **kwargs) as x:
         yield x
 
+    # pooled clients are connected to this server and display numbers get
+    # reused, so they cannot outlive it
+    client_pool.close()
+
 
 @pytest.fixture(scope="session")
 def wayland_session(request, outputs):
@@ -66,6 +70,8 @@ def wayland_session(request, outputs):
 
     with wayland_environment(outputs) as w:
         yield w
+
+    client_pool.close()
 
 
 @pytest.fixture(scope="function")

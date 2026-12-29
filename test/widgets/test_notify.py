@@ -7,6 +7,7 @@ import pytest
 import libqtile.config
 from libqtile.bar import Bar
 from libqtile.widget import notify
+from test.helpers import Retry
 
 
 # Bit of a hack... when we log a timer, save the delay in an attribute
@@ -14,6 +15,22 @@ from libqtile.widget import notify
 def log_timeout(self, delay, func, method_args=None):
     self.delay = delay
     self.qtile.call_later(delay, func)
+
+
+@Retry(ignore_exceptions=(AssertionError,))
+def wait_for_eval(obj, code, expected):
+    """Wait until evaluating `code` in qtile gives `expected`
+
+    D-Bus calls run in tasks of qtile's event loop, and signals come back later
+    still, so nothing about them holds as soon as the command returns.
+    """
+    assert obj.eval(code) == expected
+
+
+def start_notify(manager, config):
+    """Start qtile, and wait until its notification server is up"""
+    manager.start(config)
+    wait_for_eval(manager.c.widget["notify"], "len(notifier.callbacks)", "1")
 
 
 def notification(subject, body, urgency=None, timeout=None):
@@ -81,7 +98,7 @@ def test_notifications(manager_nospawn, minimal_conf_noscreen):
     config = minimal_conf_noscreen
     config.screens = [libqtile.config.Screen(top=Bar([widget], 10))]
 
-    manager_nospawn.start(config)
+    start_notify(manager_nospawn, config)
     obj = manager_nospawn.c.widget["notify"]
 
     # Send first notification and check time and display time
@@ -184,21 +201,22 @@ def test_invoke_and_clear(manager_nospawn, minimal_conf_noscreen):
                 self.notification_closed = None
                 global add_signal_receiver
                 global create_task
-                create_task(
-                    add_signal_receiver(
-                        self.on_notification_closed,
-                        session_bus=True,
-                        signal_name="NotificationClosed"
-                    )
-                )
-
-                create_task(
-                    add_signal_receiver(
-                        self.on_action_invoked,
-                        session_bus=True,
-                        signal_name="ActionInvoked"
-                    )
-                )
+                self.tasks = [
+                    create_task(
+                        add_signal_receiver(
+                            self.on_notification_closed,
+                            session_bus=True,
+                            signal_name="NotificationClosed"
+                        )
+                    ),
+                    create_task(
+                        add_signal_receiver(
+                            self.on_action_invoked,
+                            session_bus=True,
+                            signal_name="ActionInvoked"
+                        )
+                    ),
+                ]
 
             def on_action_invoked(self, msg):
                 self.action_invoked = msg.body
@@ -252,12 +270,14 @@ def test_invoke_and_clear(manager_nospawn, minimal_conf_noscreen):
     config.screens = [libqtile.config.Screen(top=Bar([widget], 10))]
 
     # Start the manager
-    manager_nospawn.start(config)
+    start_notify(manager_nospawn, config)
 
     # Create our signal listener
     manager_nospawn.c.eval(handler)
 
-    result = manager_nospawn.c.eval("self.signal_listener")
+    wait_for_eval(
+        manager_nospawn.c, "[task.done() for task in self.signal_listener.tasks]", "[True, True]"
+    )
 
     # Send first notification and check time and display time
     notif_1 = [NS]
@@ -276,19 +296,18 @@ def test_invoke_and_clear(manager_nospawn, minimal_conf_noscreen):
 
     # Signal listener should get the id and close reason
     # id is 1 and dismiss reason is ClosedReason.dismissed which is 2
-    result = manager_nospawn.c.eval("self.signal_listener.notification_closed")
-    assert result == "[1, 2]"
+    wait_for_eval(manager_nospawn.c, "self.signal_listener.notification_closed", "[1, 2]")
 
     # Send a new notification with defined actions
     manager_nospawn.c.eval(notification_with_actions)
+    wait_for_eval(manager_nospawn.c.widget["notify"], "'Test with actions' in self.text", "True")
 
     # Right-clicking on notification invokes it
     manager_nospawn.c.bar["top"].fake_button_press(0, 0, button=3)
 
     # Signal listener should get the id and close reason
     # id is 2 (as it is the second notification) and action is "default"
-    result = manager_nospawn.c.eval("self.signal_listener.action_invoked")
-    assert result == "[2, 'default']"
+    wait_for_eval(manager_nospawn.c, "self.signal_listener.action_invoked", "[2, 'default']")
 
 
 @pytest.mark.skipif(shutil.which("notify-send") is None, reason="notify-send not installed.")
@@ -305,7 +324,7 @@ def test_parse_text(manager_nospawn, minimal_conf_noscreen):
     config = minimal_conf_noscreen
     config.screens = [libqtile.config.Screen(top=Bar([widget], 10))]
 
-    manager_nospawn.start(config)
+    start_notify(manager_nospawn, config)
     obj = manager_nospawn.c.widget["notify"]
 
     # Send first notification and check time and display time
@@ -319,19 +338,14 @@ def test_parse_text(manager_nospawn, minimal_conf_noscreen):
 def test_unregister(manager_nospawn, minimal_conf_noscreen):
     """Short test to check if notifier deregisters correctly."""
 
-    def notifier_has_callbacks():
-        return manager_nospawn.c.widget["notify"].eval("notifier.callbacks") != "[]"
-
     widget = notify.Notify()
     config = minimal_conf_noscreen
     config.screens = [libqtile.config.Screen(top=Bar([widget], 10))]
-    manager_nospawn.start(config)
+    start_notify(manager_nospawn, config)
 
-    assert notifier_has_callbacks()
-
-    manager_nospawn.c.widget["notify"].eval("self.finalize()")
-
-    assert not notifier_has_callbacks()
+    obj = manager_nospawn.c.widget["notify"]
+    obj.eval("self.finalize()")
+    assert obj.eval("notifier.callbacks") == "[]"
 
 
 @pytest.mark.parametrize(
@@ -350,7 +364,7 @@ def test_notifications_default_timeouts(manager_nospawn, minimal_conf_noscreen, 
     config = minimal_conf_noscreen
     config.screens = [libqtile.config.Screen(top=Bar([widget], 10))]
 
-    manager_nospawn.start(config)
+    start_notify(manager_nospawn, config)
     obj = manager_nospawn.c.widget["notify"]
 
     # Send first notification and check time and display time

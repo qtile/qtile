@@ -3,10 +3,11 @@ import subprocess
 import sys
 import tempfile
 import traceback
+import uuid
 from os import environ, path
 
 from libqtile import confreader
-from libqtile.utils import get_config_file
+from libqtile.utils import get_cache_dir, get_config_file
 from libqtile.widget.import_error import ImportErrorWidget
 
 
@@ -15,59 +16,41 @@ class CheckError(Exception):
 
 
 def type_check_config_vars(tempdir, config_name):
-    # write a .pyi file to tempdir:
-    f = open(path.join(tempdir, config_name + ".pyi"), "w")
-    f.write(confreader.config_pyi_header)
-    for name, type_ in confreader.Config.__annotations__.items():
-        f.write(name)
-        f.write(": ")
-        f.write(type_)
-        f.write("\n")
-    f.close()
+    # Write a .pyi file to tempdir. Leave out what the config doesn't define:
+    # it comes from the default config, but stubtest would call it missing.
+    defined = vars(sys.modules[config_name])
+    with open(path.join(tempdir, config_name + ".pyi"), "w") as f:
+        f.write(confreader.config_pyi_header)
+        for name, type_ in confreader.Config.__annotations__.items():
+            if name in defined:
+                f.write(f"{name}: {type_}\n")
+        # stubtest can only check modules that mypy has just analyzed, not
+        # those that it took from its cache, so make sure this one is new
+        f.write(f"# {uuid.uuid4()}\n")
+
+    # By default stubtest analyzes all of libqtile and its dependencies anew
+    mypy_config = path.join(tempdir, "stubtest.ini")
+    with open(mypy_config, "w") as f:
+        cache_dir = path.join(get_cache_dir(), "stubtest")
+        f.write(f"[mypy]\nincremental = True\ncache_dir = {cache_dir}\n")
 
     # need to tell python to look in pwd for modules
     newenv = environ.copy()
     newenv["PYTHONPATH"] = newenv.get("PYTHONPATH", "") + ":"
 
-    p = subprocess.Popen(
-        ["stubtest", "--concise", config_name],
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        cwd=tempdir,
-        text=True,
-        env=newenv,
-    )
-    stdout, stderr = p.communicate()
-    missing_vars = []
-    for line in (stdout + stderr).split("\n"):
-        # filter out stuff that users didn't specify; they'll be imported from
-        # the default config
-        if "is not present at runtime" in line:
-            missing_vars.append(line.split()[0])
-
-    # write missing vars to a tempfile
-    whitelist = open(path.join(tempdir, "stubtest_whitelist"), "w")
-    for var in missing_vars:
-        whitelist.write(var)
-        whitelist.write("\n")
-    whitelist.close()
-
-    p = subprocess.Popen(
+    p = subprocess.run(
         [
             "stubtest",
             # ignore variables that the user creates in their config that
             # aren't in our default config list
             "--ignore-missing-stub",
-            # use our whitelist to ignore stuff users didn't specify
-            "--whitelist",
-            whitelist.name,
+            "--mypy-config-file",
+            mypy_config,
             config_name,
         ],
         cwd=tempdir,
-        text=True,
         env=newenv,
     )
-    p.wait()
     if p.returncode != 0:
         raise CheckError()
 

@@ -1,7 +1,5 @@
 import os
-import sys
 import tempfile
-from pathlib import Path
 
 import pytest
 
@@ -10,9 +8,8 @@ import libqtile.config
 import libqtile.confreader
 import libqtile.layout
 import libqtile.widget
-from libqtile.command.base import CommandError
 from test.conftest import dualmonitor
-from test.helpers import BareConfig, Retry
+from test.helpers import BareConfig, window_command
 from test.layouts.layout_utils import assert_focused, assert_unfocused
 
 
@@ -132,19 +129,14 @@ def test_prompt(manager, monkeypatch):
     manager.c.widget["prompt"].fake_keypress("slash")
     manager.c.widget["prompt"].fake_keypress("Tab")
 
-    script = Path(__file__).parent / "scripts" / "window.py"
-    manager.c.spawncmd(":", aliases={"w": f"{sys.executable} {script.as_posix()}"})
+    manager.c.spawncmd(":", aliases={"w": window_command("three")})
     manager.c.widget["prompt"].fake_keypress("w")
     manager.test_window("two")
     assert_unfocused(manager, "two")
     manager.c.widget["prompt"].fake_keypress("Return")
     assert_focused(manager, "one")
 
-    @Retry(ignore_exceptions=(CommandError,))
-    def is_spawned():
-        return manager.c.window.info()
-
-    is_spawned()
+    manager.wait_for_window("three")
 
 
 @gb_config

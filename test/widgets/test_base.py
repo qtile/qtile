@@ -141,12 +141,18 @@ def test_threadpolltext_force_update(minimal_conf_noscreen, manager_nospawn):
     manager_nospawn.start(config)
     widget = manager_nospawn.c.widget["pollingwidget"]
 
+    # The poll runs in a thread, so its result comes a little later
+    @Retry(ignore_exceptions=(RuntimeError,))
+    def wait_for_polls(count):
+        if widget.info()["text"] != f"Poll count: {count}":
+            raise RuntimeError(widget.info()["text"])
+
     # Widget is polled immediately when configured
-    assert widget.info()["text"] == "Poll count: 1"
+    wait_for_polls(1)
 
     # Default update_interval is 600 seconds so the widget won't poll during test unless forced
     widget.force_update()
-    assert widget.info()["text"] == "Poll count: 2"
+    wait_for_polls(2)
 
 
 def test_threadpolltext_update_interval_none(minimal_conf_noscreen, manager_nospawn):
@@ -159,7 +165,12 @@ def test_threadpolltext_update_interval_none(minimal_conf_noscreen, manager_nosp
     widget = manager_nospawn.c.widget["pollingwidget"]
 
     # Widget is polled immediately when configured
-    assert widget.info()["text"] == "Poll count: 1"
+    @Retry(ignore_exceptions=(RuntimeError,))
+    def wait_for_poll():
+        if widget.info()["text"] != "Poll count: 1":
+            raise RuntimeError(widget.info()["text"])
+
+    wait_for_poll()
 
 
 class ScrollingTextConfig(BareConfig):

@@ -10,26 +10,17 @@ title and type. Therefore this is intended to be called as:
 where <type> is "normal" or "notification"
 
 The window will close itself if it receives a key press when launched with --urgent.
+
+The test suite starts most windows through `python window.py --zygote <fd>`
+instead, see zygote.py.
 """
 # flake8: noqa
 
-import os
-
-if not os.environ.get("GDK_BACKEND"):
-    # This is needed otherwise the window will use any Wayland session
-    # it can find even if WAYLAND_DISPLAY is not set.
-    if os.environ.get("WAYLAND_DISPLAY"):
-        os.environ["GDK_BACKEND"] = "wayland"
-    else:
-        os.environ["GDK_BACKEND"] = "x11"
-
-# Disable GTK ATK bridge, which appears to trigger errors with e.g. test_strut_handling
-# https://wiki.gnome.org/Accessibility/Documentation/GNOME2/Mechanics
-os.environ["NO_AT_BRIDGE"] = "1"
-
 import argparse
-import sys
+import json
+import os
 import subprocess
+import sys
 from pathlib import Path
 
 import gi
@@ -41,7 +32,12 @@ from dbus_fast.auth import Authenticator
 from dbus_fast.constants import MessageType, PropertyAccess
 from dbus_fast.glib.message_bus import MessageBus, _AuthLineSource
 from dbus_fast.service import ServiceInterface, dbus_property, method, signal
-from gi.repository import Gdk, GLib, Gtk
+from gi.repository import GdkPixbuf, GLib
+
+# Imported by import_gtk(), once the environment points at the display server:
+# importing Gdk already connects to it (PyGObject's override calls
+# Gdk.init_check()), which the zygote must never do.
+Gdk = Gtk = None
 
 ICON = Path(__file__).parent / "qtile_icon.rgba"
 
@@ -141,7 +137,7 @@ class SNItem(ServiceInterface):
         pass
 
 
-if __name__ == "__main__":
+def build_parser():
     # GTK consumes the `--name <class>` args
     parser = argparse.ArgumentParser(
         description="Create a minimal GTK window for X11 or Wayland."
@@ -175,13 +171,58 @@ if __name__ == "__main__":
         action="store_true",
         help="Print 'button <n>' to stdout for each mouse press received",
     )
+    parser.add_argument(
+        "--prewarm",
+        dest="prewarm",
+        action="store_true",
+        help="Realize a throwaway window, print READY, then wait for a JSON "
+        "object with the actual arguments and environment on stdin",
+    )
+    return parser
 
-    args = parser.parse_args()
 
-    title = args.title
-    window_type = args.type
+def prewarm():
+    """Do what the first window of a process pays for, then wait for a request
 
-    win = Gtk.Window(title=title)
+    The window is destroyed again: the theme and visual it loaded stay, while
+    the X window would show up for the tests that look at all windows.
+    """
+    win = Gtk.Window()
+    win.realize()
+    win.destroy()
+    print("READY", flush=True)
+    line = sys.stdin.readline()
+    if not line:
+        sys.exit(0)
+    request = json.loads(line)
+    os.environ.update(request["env"])
+    return request["args"]
+
+
+def setup_environment():
+    if not os.environ.get("GDK_BACKEND"):
+        # This is needed otherwise the window will use any Wayland session
+        # it can find even if WAYLAND_DISPLAY is not set.
+        if os.environ.get("WAYLAND_DISPLAY"):
+            os.environ["GDK_BACKEND"] = "wayland"
+        else:
+            os.environ["GDK_BACKEND"] = "x11"
+
+    # Disable GTK ATK bridge, which appears to trigger errors with e.g. test_strut_handling
+    # https://wiki.gnome.org/Accessibility/Documentation/GNOME2/Mechanics
+    os.environ["NO_AT_BRIDGE"] = "1"
+
+
+def import_gtk(argv):
+    global Gdk, Gtk
+
+    # GTK takes `--name` from sys.argv when it is initialized
+    sys.argv = [sys.argv[0], *argv]
+    from gi.repository import Gdk, Gtk
+
+
+def build_window(args):
+    win = Gtk.Window(title=args.title)
     win.set_default_size(100, 100)
 
     def on_key_press(widget, event):
@@ -229,9 +270,11 @@ if __name__ == "__main__":
         os.path.join(os.path.dirname(__file__), "../../libqtile/resources", "logo.png")
     )
     if os.path.isfile(icon):
-        win.set_icon_from_file(icon)
+        # Small on purpose: qtile converts _NET_WM_ICON pixel by pixel in
+        # Python, which takes ~40 ms for the logo at its full 400x202
+        win.set_icon(GdkPixbuf.Pixbuf.new_from_file_at_size(icon, 16, 16))
 
-    if window_type == "notification":
+    if args.type == "notification":
         if os.environ["GDK_BACKEND"] == "wayland":
             try:
                 gi.require_version("GtkLayerShell", "0.1")
@@ -239,12 +282,14 @@ if __name__ == "__main__":
             except ValueError:
                 sys.exit(1)
             win.add(Gtk.Label(label="This is a test notification"))
+            # layer shell has to be set up before the window is realized, which
+            # is why notification windows are never taken from the client pool
             GtkLayerShell.init_for_window(win)
 
         else:
             win.set_type_hint(Gdk.WindowTypeHint.NOTIFICATION)
 
-    elif window_type == "normal":
+    elif args.type == "normal":
         win.set_type_hint(Gdk.WindowTypeHint.NORMAL)
 
     if args.sni:
@@ -256,9 +301,9 @@ if __name__ == "__main__":
         bus.export("/StatusNotifierItem", item)
 
         # Request the service name
-        bus.request_name_sync(f"test.qtile.window-{title.replace(' ', '-')}")
+        bus.request_name_sync(f"test.qtile.window-{args.title.replace(' ', '-')}")
 
-        msg = bus.call_sync(
+        msg = bus.call_sync(  # noqa: F841
             Message(
                 message_type=MessageType.METHOD_CALL,
                 destination="org.freedesktop.StatusNotifierWatcher",
@@ -290,6 +335,86 @@ if __name__ == "__main__":
 
     win.connect("destroy", Gtk.main_quit)
     win.connect("key-press-event", on_key_press)
+    return win
+
+
+def signal_ready(win, ready_fifo):
+    """Write to `ready_fifo` once qtile has everything it needs to manage `win`
+
+    That is not once the window is visually mapped, since the compositor/WM may
+    legitimately manage this window without ever mapping it (e.g. an exclusive
+    group immediately reassigning it to a group that isn't on screen). sync()
+    round-trips with the server, so by the time it returns our requests are not
+    just sent but already processed there.
+    """
+    display = Gdk.Display.get_default()
+
+    def write():
+        display.sync()
+        fifo_fd = os.open(ready_fifo, os.O_WRONLY)
+        os.write(fifo_fd, b"ready\n")
+        os.close(fifo_fd)
+
+    if os.environ["GDK_BACKEND"] != "wayland":
+        write()
+        return
+
+    # On Wayland a window is only managed once it has content, and we can't
+    # draw until the compositor has answered our first commit with a configure.
+    # So wait for the first frame that has actually been drawn (after-paint
+    # also fires for frames without a draw).
+    clock = win.get_window().get_frame_clock()
+    drawn = False
+
+    def on_draw(*_):
+        nonlocal drawn
+        drawn = True
+        return False
+
+    def on_after_paint(clock):
+        if drawn:
+            clock.disconnect(after_paint_id)
+            write()
+
+    win.connect_after("draw", on_draw)
+    after_paint_id = clock.connect("after-paint", on_after_paint)
+
+
+def main(argv):
+    setup_environment()
+    import_gtk(argv)
+    args = build_parser().parse_args(argv)
+    if args.prewarm:
+        args = build_parser().parse_args(prewarm())
+
+    win = build_window(args)
     win.show_all()
 
+    ready_fifo = os.environ.get("QTILE_TEST_READY_FIFO")
+    if ready_fifo is not None:
+        signal_ready(win, ready_fifo)
+
     Gtk.main()
+
+    # Round-trip with the display server before exiting so that our window's
+    # destruction has been processed there (and qtile told about it) by the
+    # time this process is seen to exit: tests use our exit to know that
+    # qtile has unmanaged the window.
+    Gdk.Display.get_default().sync()
+
+
+def load_typelibs():
+    """Make the Python side of a later `import Gtk` cheap, without running it"""
+    repository = gi.Repository.get_default()
+    repository.require("Gdk", "3.0", 0)
+    repository.require("Gtk", "3.0", 0)
+
+
+if __name__ == "__main__":
+    if sys.argv[1:2] == ["--zygote"]:
+        from zygote import zygote
+
+        load_typelibs()
+        zygote(int(sys.argv[2]), main)
+    else:
+        main(sys.argv[1:])

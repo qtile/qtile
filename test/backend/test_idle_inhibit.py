@@ -3,7 +3,7 @@ import pytest
 from libqtile.backend.base.idle_inhibit import IdleInhibitorManager
 from libqtile.config import IdleInhibitor, Match
 from libqtile.confreader import Config
-from test.helpers import Retry
+from test.helpers import close_window
 
 
 class FakeQtile:
@@ -39,7 +39,6 @@ def is_inhibited(manager):
     return len(manager.c.core.get_idle_inhibitors(active_only=True)) > 0
 
 
-@Retry(ignore_exceptions=(AssertionError,))
 def wait_for_windows(manager, count):
     assert len(manager.c.windows()) == count
 
@@ -94,7 +93,7 @@ def test_inhibitor_open(manager):
     wait_for_windows(manager, 2)
     assert is_inhibited(manager)
 
-    manager.c.window.kill()
+    close_window(manager.c)
     wait_for_windows(manager, 1)
     print(manager.c.core.get_idle_inhibitors())
     assert not is_inhibited(manager)

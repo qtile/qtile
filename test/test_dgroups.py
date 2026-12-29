@@ -3,7 +3,7 @@ import time
 import pytest
 
 import libqtile
-from test.helpers import Retry
+from test.helpers import Retry, window_command
 
 
 class DGroupsConfig(libqtile.confreader.Config):
@@ -16,13 +16,10 @@ class DGroupsConfig(libqtile.confreader.Config):
     screens = []
 
 
-terminal = libqtile.utils.guess_terminal()
-
-
 class DGroupsSpawnConfig(DGroupsConfig):
     groups = [
         libqtile.config.Group("a"),
-        libqtile.config.Group("b", spawn=[terminal]),
+        libqtile.config.Group("b", spawn=[window_command("spawned")]),
     ]
 
 
@@ -64,8 +61,8 @@ def test_dgroup_persist(manager):
     # close window
     manager.kill_window(one)
 
-    # wait for window to close and group to NOT be destroyed
-    time.sleep(2)
+    # an empty group is destroyed after 1 s, unless it persists
+    time.sleep(1.2)
 
     # check if dgroup still exists
     assert len(manager.c.get_groups()) == 3
@@ -86,11 +83,13 @@ def test_dgroup_nonpersist(manager):
     # close window
     manager.kill_window(one)
 
-    # wait for window to close and group to be destroyed
-    time.sleep(2)
+    # an empty group is destroyed after 1 s
+    @Retry(ignore_exceptions=(RuntimeError,))
+    def assert_destroyed():
+        if len(manager.c.get_groups()) != 2:
+            raise RuntimeError("group still exists")
 
-    # check if dgroup does not exist anymore
-    assert len(manager.c.get_groups()) == 2
+    assert_destroyed()
 
 
 @dgroups_spawn_config
@@ -98,11 +97,7 @@ def test_dgroup_spawn_in_group(manager, backend_name):
     if backend_name == "wayland":
         pytest.skip("TODO: X11 only for now.")
 
-    @Retry(ignore_exceptions=(AssertionError,), tmax=10)
-    def wait_for_window():
-        assert len(manager.c.windows()) > 0
-
-    wait_for_window()
+    manager.wait_for_window("spawned")
     assert not manager.c.group["a"].info()["windows"]
     assert manager.c.group["b"].info()["windows"]
 
