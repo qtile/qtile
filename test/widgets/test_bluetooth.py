@@ -4,7 +4,6 @@ import os
 import shutil
 import signal
 import subprocess
-import time
 from enum import Enum
 
 import pytest
@@ -127,7 +126,7 @@ class QtileRoot(ServiceInterface):
 class Bluez:
     """Class that runs fake UPower interface."""
 
-    async def start_server(self):
+    async def start_server(self, ready):
         """Connects to the bus and publishes 3 interfaces."""
         bus = await MessageBus().connect()
         root = QtileRoot()
@@ -168,12 +167,13 @@ class Bluez:
 
         # Request the service name
         await bus.request_name(BLUEZ_SERVICE)
+        ready.set()
 
         await asyncio.get_event_loop().create_future()
 
-    def run(self):
+    def run(self, ready):
         loop = asyncio.new_event_loop()
-        loop.run_until_complete(self.start_server())
+        loop.run_until_complete(self.start_server(ready))
 
 
 @pytest.fixture()
@@ -209,11 +209,11 @@ def fake_dbus_daemon(monkeypatch):
             except ValueError:
                 pass
 
-    p = multiprocessing.Process(target=Bluez().run)
+    # The widget only looks for the service once, when it is configured
+    ready = multiprocessing.Event()
+    p = multiprocessing.Process(target=Bluez().run, args=(ready,), daemon=True)
     p.start()
-
-    # Pause for the dbus interface to come up
-    time.sleep(1)
+    assert ready.wait(10), "The fake bluez service did not start"
 
     yield
 
