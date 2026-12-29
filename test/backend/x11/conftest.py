@@ -1,5 +1,6 @@
 import contextlib
 import os
+import select
 import subprocess
 
 import pytest
@@ -50,6 +51,9 @@ def start_x11(args):
     finally:
         os.close(w)
     with open(r) as f:
+        if not select.select([f], [], [], 30)[0]:
+            proc.kill()
+            raise AssertionError(f"{args[0]} did not come up in time, killed: {proc.wait()}")
         display = f.readline().strip()
     if not display:
         raise AssertionError(f"Unable to start {args[0]}, quit with return code {proc.wait()}")
