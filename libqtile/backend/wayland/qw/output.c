@@ -6,9 +6,85 @@
 #include "server.h"
 #include "session-lock.h"
 #include "util.h"
+#include "xdg-view.h"
+#if WLR_HAS_XWAYLAND
+#include "xwayland-view.h"
+#endif
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <wlr/types/wlr_ext_workspace_v1.h>
+
+static struct wlr_surface *qw_output_get_tearing_candidate_surface(struct qw_output *output) {
+    struct qw_server *server = output->server;
+
+    if (server->lock_state != QW_SESSION_LOCK_UNLOCKED || server->exclusive_layer != NULL) {
+        return NULL;
+    }
+
+    // Check topmost enabled view in LAYER_FULLSCREEN first.
+    struct wlr_scene_tree *fs_layer = server->scene_windows_layers[LAYER_FULLSCREEN];
+    struct wlr_scene_node *node;
+    wl_list_for_each_reverse(node, &fs_layer->children, link) {
+        if (!node->enabled) {
+            continue;
+        }
+        if (node->data == NULL) {
+            continue;
+        }
+
+        struct qw_view *view = node->data;
+        if (view->state != FULLSCREEN) {
+            continue;
+        }
+
+        if (qw_view_get_primary_output(view) != output) {
+            continue;
+        }
+
+        if (view->view_type == QW_VIEW_XDG) {
+            struct qw_xdg_view *xdg_view = (struct qw_xdg_view *)view;
+            if (xdg_view->xdg_toplevel != NULL && xdg_view->xdg_toplevel->base != NULL &&
+                xdg_view->xdg_toplevel->base->surface != NULL) {
+                return xdg_view->xdg_toplevel->base->surface;
+            }
+#if WLR_HAS_XWAYLAND
+        } else if (view->view_type == QW_VIEW_XWAYLAND) {
+            struct qw_xwayland_view *xwayland_view = (struct qw_xwayland_view *)view;
+            if (xwayland_view->xwayland_surface != NULL &&
+                xwayland_view->xwayland_surface->surface != NULL) {
+                return xwayland_view->xwayland_surface->surface;
+            }
+#endif
+        }
+    }
+
+    return NULL;
+}
+
+static bool qw_output_wants_tearing(struct qw_output *output) {
+    struct wlr_surface *surface = qw_output_get_tearing_candidate_surface(output);
+    if (surface == NULL) {
+        return false;
+    }
+
+    // Don't tear if an overlay or top layer surface is currently visible on this output.
+    uint32_t blocking_layers[] = {
+        ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY,
+        ZWLR_LAYER_SHELL_V1_LAYER_TOP,
+    };
+    for (size_t i = 0; i < 2; i++) {
+        struct qw_layer_view *layer_view;
+        wl_list_for_each(layer_view, &output->layers[blocking_layers[i]], link) {
+            if (layer_view->mapped && layer_view->scene && layer_view->scene->tree->node.enabled) {
+                return false;
+            }
+        }
+    }
+
+    return qw_server_get_tearing_hint(output->server, surface) ==
+           WP_TEARING_CONTROL_V1_PRESENTATION_HINT_ASYNC;
+}
 
 static void qw_output_handle_frame(struct wl_listener *listener, void *data) {
     UNUSED(data);
@@ -16,10 +92,35 @@ static void qw_output_handle_frame(struct wl_listener *listener, void *data) {
     // Called when the output is ready to display a new frame
     struct qw_output *output = wl_container_of(listener, output, frame);
     struct wlr_scene *scene = output->server->scene;
-
     struct wlr_scene_output *scene_output = wlr_scene_get_scene_output(scene, output->wlr_output);
 
-    wlr_scene_output_commit(scene_output, NULL);
+    bool want_tearing = qw_output_wants_tearing(output);
+
+    if (!want_tearing) {
+        wlr_scene_output_commit(scene_output, NULL);
+    } else {
+        struct wlr_output_state state;
+        wlr_output_state_init(&state);
+
+        if (!wlr_scene_output_build_state(scene_output, &state, NULL)) {
+            wlr_output_state_finish(&state);
+            wlr_scene_output_commit(scene_output, NULL);
+        } else {
+            state.tearing_page_flip = true;
+
+            if (!wlr_output_test_state(output->wlr_output, &state) ||
+                !wlr_output_commit_state(output->wlr_output, &state)) {
+                // Driver/connector/mode rejected async flip; retry as vsync.
+                state.tearing_page_flip = false;
+                if (!wlr_output_commit_state(output->wlr_output, &state)) {
+                    wlr_log(WLR_ERROR, "failed to commit output state on %s",
+                            output->wlr_output->name);
+                }
+            }
+
+            wlr_output_state_finish(&state);
+        }
+    }
 
     // Send a frame done event with the current time
     struct timespec now;

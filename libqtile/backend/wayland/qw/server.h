@@ -42,6 +42,7 @@
 #include <wlr/types/wlr_session_lock_v1.h>
 #include <wlr/types/wlr_single_pixel_buffer_v1.h>
 #include <wlr/types/wlr_subcompositor.h>
+#include <wlr/types/wlr_tearing_control_v1.h>
 #include <wlr/types/wlr_viewporter.h>
 #include <wlr/types/wlr_virtual_keyboard_v1.h>
 #include <wlr/types/wlr_virtual_pointer_v1.h>
@@ -289,6 +290,9 @@ struct qw_server {
     struct wl_listener system_bell_ring;
     struct wl_list grabbed_keys;
     struct wl_list grabbed_buttons;
+    struct wlr_tearing_control_manager_v1 *tearing_control;
+    struct wl_listener tearing_new_object;
+    struct wl_list tearing_hints;
 #if WLR_HAS_XWAYLAND
     struct wlr_xwayland *xwayland;
     struct wl_listener xwayland_ready;
@@ -351,6 +355,22 @@ struct qw_grabbed_button {
     uint32_t button;
     uint32_t modifiers;
     struct wl_list link;
+};
+
+struct qw_tearing_hint {
+    struct qw_server *server;
+
+    // Private data
+    struct wlr_tearing_control_v1 *tearing_control;
+    struct wlr_surface *surface;
+
+    enum wp_tearing_control_v1_presentation_hint hint;
+
+    struct wl_listener set_hint;
+    struct wl_listener destroy;
+    struct wl_listener surface_destroy;
+
+    struct wl_list link; // server->tearing_hints
 };
 
 // Utility functions exposed by the server API
@@ -434,5 +454,8 @@ void qw_server_ungrab_buttons(struct qw_server *server);
 
 void qw_server_set_output_usable_area(struct qw_server *server, int x, int y, int dx, int dy,
                                       int dwidth, int dheight);
+
+enum wp_tearing_control_v1_presentation_hint
+qw_server_get_tearing_hint(struct qw_server *server, struct wlr_surface *surface);
 
 #endif /* SERVER_H */
