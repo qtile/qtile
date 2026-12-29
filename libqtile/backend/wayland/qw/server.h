@@ -83,8 +83,9 @@ struct qw_qtile_config {
 
 // Callback typedefs for input and view events
 
-// Keyboard key event callback: keysym, modifier mask, and user data
-typedef int (*keyboard_key_cb_t)(xkb_keysym_t keysym, uint32_t mask, void *userdata);
+// Keyboard key event callback: keysym, state-resolved keysym, modifier mask, and user data
+typedef int (*keyboard_key_cb_t)(xkb_keysym_t keysym, xkb_keysym_t state_keysym, uint32_t mask,
+                                 void *userdata);
 
 // Forward declaration of view struct
 struct qw_view;

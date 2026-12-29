@@ -246,6 +246,7 @@ TEST_CLIENTS: list[TestClient] = [
             QW_PROTO_OUT_PATH / "virtual-keyboard-unstable-v1-protocol.c",
         ],
         includes=[QW_PROTO_OUT_PATH, TEST_CLIENT_SRC_PATH],
+        packages=["xkbcommon"],
     ),
     TestClient(
         name="shortcut-inhibitor",
@@ -428,7 +429,7 @@ typedef uint32_t xkb_keysym_t;
 typedef uint32_t xkb_keycode_t;
 typedef struct _cairo_surface cairo_surface_t;
 extern "Python" void view_activation_cb(struct qw_view *view, void *userdata);
-extern "Python" int keyboard_key_cb(xkb_keysym_t, uint32_t, void *userdata);
+extern "Python" int keyboard_key_cb(xkb_keysym_t, xkb_keysym_t, uint32_t, void *userdata);
 extern "Python" void manage_view_cb(struct qw_view *view, void *userdata);
 extern "Python" void unmanage_view_cb(struct qw_view *view, void *userdata);
 extern "Python" int cursor_button_cb(int button, uint32_t mask, bool pressed, bool grabbed, int x, int y, int wid, void *userdata);
