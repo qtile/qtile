@@ -102,9 +102,9 @@ def log_cb(importance: int, formatted_str: ffi.CData) -> None:
 
 
 @ffi.def_extern()
-def keyboard_key_cb(keysym: int, mask: int, userdata: ffi.CData) -> int:
+def keyboard_key_cb(keysym: int, state_keysym: int, mask: int, userdata: ffi.CData) -> int:
     core = ffi.from_handle(userdata)
-    if core.handle_keyboard_key(keysym, mask):
+    if core.handle_keyboard_key(keysym, state_keysym, mask):
         return 1
     return 0
 
@@ -570,11 +570,11 @@ class Core(base.Core):
             win._ptr = None
         self.check_screen_fullscreen_background()
 
-    def handle_keyboard_key(self, keysym: int, mask: int) -> bool:
+    def handle_keyboard_key(self, keysym: int, state_keysym: int, mask: int) -> bool:
         _, handled = self.qtile.process_key_event(keysym, mask)
 
         if not handled and self.focused_internal:
-            self.focused_internal.process_key_press(keysym)
+            self.focused_internal.process_key_press(state_keysym)
             handled = True
 
         return handled
@@ -782,7 +782,7 @@ class Core(base.Core):
         keysym = lib.qwu_keysym_from_name(key.encode())
         mods = translate_masks(modifiers) & ~lib.QW_IGNORED_MODIFIERS
 
-        self.handle_keyboard_key(keysym, mods)
+        self.handle_keyboard_key(keysym, keysym, mods)
 
     def set_locked(self, locked: bool) -> None:
         if locked != self._locked:

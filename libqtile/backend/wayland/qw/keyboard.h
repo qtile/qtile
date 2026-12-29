@@ -20,6 +20,7 @@ struct qw_keyboard {
     bool key_pressed;
     struct wl_event_source *repeat_source;
     xkb_keysym_t repeat_keysym;
+    xkb_keysym_t repeat_state_keysym;
 };
 
 // Creates and sets up a new keyboard on the server from the input device

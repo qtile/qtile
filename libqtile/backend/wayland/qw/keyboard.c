@@ -79,7 +79,8 @@ static int qw_keyboard_do_repeat(void *data) {
 
     // Repeat handled key: send callback
     uint32_t modifiers = wlr_keyboard_get_modifiers(keyboard->wlr_keyboard) & ~QW_IGNORED_MODIFIERS;
-    server->keyboard_key_cb(keyboard->repeat_keysym, modifiers, server->cb_data);
+    server->keyboard_key_cb(keyboard->repeat_keysym, keyboard->repeat_state_keysym, modifiers,
+                            server->cb_data);
 
     // Schedule next repeat according to repeat rate
     struct wlr_keyboard *wlr_kbd = keyboard->wlr_keyboard;
@@ -116,6 +117,12 @@ static void qw_keyboard_handle_key(struct wl_listener *listener, void *data) {
     int nsyms = xkb_keymap_key_get_syms_by_level(keyboard->wlr_keyboard->keymap, keycode,
                                                  layout_index, 0, &syms);
 
+    // Get the symbols selected by the current XKB state, respecting modifiers.
+    // These are delivered to internal windows
+    const xkb_keysym_t *state_syms = NULL;
+    int state_nsyms =
+        xkb_state_key_get_syms(keyboard->wlr_keyboard->xkb_state, keycode, &state_syms);
+
     bool handled = false;
     // Get current keyboard modifiers (shift, ctrl, alt, etc.)
     // Ignore caps and num locks
@@ -138,10 +145,19 @@ static void qw_keyboard_handle_key(struct wl_listener *listener, void *data) {
                     seat->keyboard_state.focused_surface != NULL) {
                     continue;
                 }
-                if (server->keyboard_key_cb(syms[i], modifiers, server->cb_data) == 1) {
+                xkb_keysym_t state_keysym;
+                if (state_nsyms > 0) {
+                    state_keysym = state_syms[0];
+                } else {
+                    // Fallback to the raw keysym if no state syms
+                    state_keysym = syms[i];
+                }
+                if (server->keyboard_key_cb(syms[i], state_keysym, modifiers, server->cb_data) ==
+                    1) {
                     // If callback returns 1, event is handled; no further processing needed
                     handled = true;
                     keyboard->repeat_keysym = syms[i];
+                    keyboard->repeat_state_keysym = state_keysym;
                     break;
                 }
             }

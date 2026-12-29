@@ -3,6 +3,8 @@ import pytest
 import libqtile.bar
 import libqtile.config
 from libqtile import widget
+from libqtile.backend.x11.xkeysyms import keysyms
+from test.helpers import BareConfig
 
 
 def get_cursor_markup(cursor_type, selected_char):
@@ -137,3 +139,40 @@ def test_prompt_keypad(manager_nospawn, minimal_conf_noscreen):
         pwidget.fake_keypress(key)
 
     assert pwidget.info()["text"] == f"test: -+*/.,=0123456789{get_cursor_markup('none', ' ')}"
+
+
+def test_prompt_numlock(manager_nospawn):
+    """NumLock selects the digits of the keypad, and Shift reverts it."""
+
+    class PromptConfig(BareConfig):
+        screens = [libqtile.config.Screen(top=libqtile.bar.Bar([widget.Prompt()], 10))]
+
+    manager_nospawn.start(PromptConfig)
+    backend = manager_nospawn.backend
+    prompt = manager_nospawn.c.widget["prompt"]
+
+    def press(name):
+        backend.fake_key_press(keysyms[name])
+        backend.fake_key_release(keysyms[name])
+
+    def state():
+        return prompt.eval("(self.user_input, self.cursor_position)")
+
+    prompt.eval('self.start_input("test", lambda _: True)')
+    press("a")
+    press("num_lock")
+    try:
+        press("kp_4")
+        press("kp_subtract")
+        assert state() == "('a4-', 3)"
+
+        # KP_Left
+        backend.fake_key_press(keysyms["shift_l"])
+        press("kp_4")
+        backend.fake_key_release(keysyms["shift_l"])
+        assert state() == "('a4-', 2)"
+    finally:
+        press("num_lock")
+
+    press("kp_4")
+    assert state() == "('a4-', 1)"
