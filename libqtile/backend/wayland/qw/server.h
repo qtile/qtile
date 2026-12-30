@@ -77,6 +77,8 @@ enum {
 };
 #endif
 
+enum qw_tearing_rule { QW_TEARING_DISABLE_VSYNC, QW_TEARING_FORCE_VSYNC, QW_TEARING_FOLLOW_HINTS };
+
 struct qw_qtile_config {
     char *wl_xcursor_theme;
     int wl_xcursor_size;
@@ -293,6 +295,7 @@ struct qw_server {
     struct wlr_tearing_control_manager_v1 *tearing_control;
     struct wl_listener tearing_new_object;
     struct wl_list tearing_hints;
+    enum qw_tearing_rule tearing_rule;
 #if WLR_HAS_XWAYLAND
     struct wlr_xwayland *xwayland;
     struct wl_listener xwayland_ready;

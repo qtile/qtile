@@ -209,6 +209,11 @@ auto_minimize = True
 # Keep the PRIMARY and CLIPBOARD selections in sync, like autocutsel (X11 only).
 x11_sync_selections = False
 
+# Enable tearing on wayland. False = permanently disabled. True = permanently enabled.
+# "auto" = allow apps to request tearing and use rules (use Match to define windows that are allowed to tear)
+wl_allow_tearing = False
+wl_tearing_rules = []  # type: list
+
 # When using the Wayland backend, this can be used to configure input devices.
 wl_input_rules = None
 

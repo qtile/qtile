@@ -95,6 +95,7 @@ struct qw_view {
     struct wlr_scene_tree *content_tree; // Scene tree holding the view's content
     struct wlr_foreign_toplevel_handle_v1 *ftl_handle;
     bool grabbed_click;
+    bool can_tear;
     request_focus_cb_t request_focus_cb;
     request_close_cb_t request_close_cb;
     request_maximize_cb_t request_maximize_cb;
@@ -159,6 +160,7 @@ void qw_view_ftl_manager_handle_create(struct qw_view *view);
 void qw_view_ftl_manager_handle_destroy(struct qw_view *view);
 
 struct qw_output *qw_view_get_primary_output(struct qw_view *view);
+struct wlr_surface *qw_view_get_surface_from_tree(struct wlr_scene_node *node);
 
 int qw_view_get_layer(struct qw_view *view);
 void qw_view_grab_click(struct qw_view *view);

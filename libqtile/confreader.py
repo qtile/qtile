@@ -7,7 +7,17 @@ from pathlib import Path
 from types import FunctionType, ModuleType
 from typing import Any, Literal
 
-from libqtile.config import Group, IdleInhibitor, IdleTimer, Key, Mouse, Output, Rule, Screen
+from libqtile.config import (
+    Group,
+    IdleInhibitor,
+    IdleTimer,
+    Key,
+    Mouse,
+    Output,
+    Rule,
+    Screen,
+    _Match,
+)
 from libqtile.layout.base import Layout
 
 
@@ -50,6 +60,8 @@ class Config:
     wmname: str
     auto_minimize: bool
     x11_sync_selections: bool
+    wl_allow_tearing: bool | Literal["auto"]
+    wl_tearing_rules: list[_Match]
     # Really we'd want to check this Any is libqtile.backend.wayland.ImportConfig, but
     # doing so forces the import, creating a hard dependency for wlroots.
     wl_input_rules: dict[str, Any] | None
