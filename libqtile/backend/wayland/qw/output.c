@@ -102,6 +102,19 @@ static void qw_output_handle_frame(struct wl_listener *listener, void *data) {
         (server->tearing_rule == QW_TEARING_DISABLE_VSYNC) ||
         (server->tearing_rule == QW_TEARING_FOLLOW_HINTS && qw_output_wants_tearing(output));
 
+    if (want_tearing != server->tearing_active) {
+        server->tearing_active = want_tearing;
+        wlr_log(WLR_ERROR, "Tearing state changed: %d.", want_tearing);
+
+        if (server->tearing_rule == QW_TEARING_DISABLE_VSYNC) {
+            wlr_log(WLR_ERROR, "Tearing rule disabled vsync.");
+        }
+
+        if (server->tearing_rule == QW_TEARING_FOLLOW_HINTS && qw_output_wants_tearing(output)) {
+            wlr_log(WLR_ERROR, "Follow hints and output wants tearing");
+        }
+    }
+
     if (!want_tearing) {
         wlr_scene_output_commit(scene_output, NULL);
     } else {

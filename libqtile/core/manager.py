@@ -197,6 +197,9 @@ class Qtile(CommandObject):
         # Set usable screen area in core
         self.core.update_output_areas()
 
+        # Load tearing settings (wayland only)
+        self.core.setup_tearing()
+
         # Start the sleep inhibitor process to listen to sleep signals
         # NB: the inhibitor will only connect to the dbus service if the
         # user has used the "suspend" or "resume" hooks in their config.

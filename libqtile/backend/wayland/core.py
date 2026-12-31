@@ -1028,13 +1028,17 @@ class Core(base.Core):
 
     def _set_tearing(self, mode: bool | Literal["auto"] = False) -> None:
         if mode is True:
+            logger.warning("Config - disable vsync")
             self.qw.tearing_rule = lib.QW_TEARING_DISABLE_VSYNC
         elif mode is False:
-            self.qw_tearing_rule = lib.QW_TEARING_FORCE_VSYNC
+            logger.warning("Config - force vsync")
+            self.qw.tearing_rule = lib.QW_TEARING_FORCE_VSYNC
         elif mode == "auto":
-            self.qw_tearing_rule = lib.QW_TEARING_FOLLOW_HINTS
+            logger.warning("Config - follow hints")
+            self.qw.tearing_rule = lib.QW_TEARING_FOLLOW_HINTS
 
     def setup_tearing(self) -> None:
+        logger.warning("Setup tearing %s", self.qtile.config.wl_allow_tearing)
         self._set_tearing(self.qtile.config.wl_allow_tearing)
 
     @expose_command

@@ -883,6 +883,7 @@ static void qw_tearing_hint_destroy(struct qw_tearing_hint *th) {
 
 static void qw_tearing_hint_handle_set_hint(struct wl_listener *listener, void *data) {
     UNUSED(data);
+    wlr_log(WLR_ERROR, "DEBUG: tearing set hint");
     struct qw_tearing_hint *th = wl_container_of(listener, th, set_hint);
     th->hint = th->tearing_control->current;
 }
@@ -902,6 +903,8 @@ static void qw_tearing_hint_handle_surface_destroy(struct wl_listener *listener,
 static void qw_server_handle_tearing_new_object(struct wl_listener *listener, void *data) {
     struct qw_server *server = wl_container_of(listener, server, tearing_new_object);
     struct wlr_tearing_control_v1 *tc = data;
+
+    wlr_log(WLR_ERROR, "DEBUG: New tearing object");
 
     if (tc == NULL || tc->surface == NULL) {
         return;
