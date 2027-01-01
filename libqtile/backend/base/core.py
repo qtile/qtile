@@ -230,3 +230,6 @@ class Core(CommandObject, metaclass=ABCMeta):
             for inhibitor in self.idle_inhibitor_manager.inhibitors
             if not active_only or (active_only and inhibitor.check())
         ]
+
+    def setup_tearing(self) -> None:
+        """Setup tearing rules. Wayland only."""

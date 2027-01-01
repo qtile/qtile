@@ -6,26 +6,218 @@
 #include "server.h"
 #include "session-lock.h"
 #include "util.h"
+#include "xdg-view.h"
+#if WLR_HAS_XWAYLAND
+#include "xwayland-view.h"
+#endif
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <wlr/types/wlr_ext_workspace_v1.h>
+
+static struct qw_view *qw_output_get_tearing_candidate(struct qw_output *output,
+                                                       struct wlr_surface **out_surface) {
+    struct qw_server *server = output->server;
+    struct wlr_scene_tree *fs_layer = server->scene_windows_layers[LAYER_FULLSCREEN];
+    struct wlr_scene_node *node;
+
+    wl_list_for_each_reverse(node, &fs_layer->children, link) {
+        if (!node->enabled || node->data == NULL) {
+            continue;
+        }
+        if (output->fullscreen_background != NULL && node == &output->fullscreen_background->node) {
+            continue;
+        }
+
+        struct qw_view *view = node->data;
+        if (view->state != FULLSCREEN || qw_view_get_primary_output(view) != output) {
+            continue;
+        }
+
+        struct wlr_surface *surface = qw_view_get_surface_from_tree(&view->content_tree->node);
+        if (surface != NULL && surface->mapped) {
+            if (out_surface != NULL) {
+                *out_surface = surface;
+            }
+            return view;
+        }
+    }
+
+    if (out_surface != NULL) {
+        *out_surface = NULL;
+    }
+    return NULL;
+}
+
+static bool qw_output_wants_tearing(struct qw_output *output) {
+    struct qw_server *server = output->server;
+
+    if (server->tearing_rule == QW_TEARING_FORCE_VSYNC) {
+        return false;
+    }
+
+    if (server->lock_state != QW_SESSION_LOCK_UNLOCKED || server->exclusive_layer != NULL) {
+        return false;
+    }
+
+    // Overlay / top layer-shell surfaces still suppress tearing.
+    uint32_t blocking_layers[] = {
+        ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY,
+        ZWLR_LAYER_SHELL_V1_LAYER_TOP,
+    };
+    for (size_t i = 0; i < 2; i++) {
+        struct qw_layer_view *layer_view;
+        wl_list_for_each(layer_view, &output->layers[blocking_layers[i]], link) {
+            if (layer_view->mapped && layer_view->scene && layer_view->scene->tree->node.enabled) {
+                return false;
+            }
+        }
+    }
+
+    if (server->tearing_rule == QW_TEARING_DISABLE_VSYNC) {
+        return true;
+    }
+
+    struct wlr_surface *surface = NULL;
+    struct qw_view *view = qw_output_get_tearing_candidate(output, &surface);
+    if (view == NULL || surface == NULL) {
+        return false;
+    }
+
+    enum wp_tearing_control_v1_presentation_hint hint = qw_server_get_tearing_hint(server, surface);
+
+    return view->can_tear || hint == WP_TEARING_CONTROL_V1_PRESENTATION_HINT_ASYNC;
+}
 
 static void qw_output_handle_frame(struct wl_listener *listener, void *data) {
     UNUSED(data);
 
     // Called when the output is ready to display a new frame
     struct qw_output *output = wl_container_of(listener, output, frame);
-    struct wlr_scene *scene = output->server->scene;
-
+    struct qw_server *server = output->server;
+    struct wlr_scene *scene = server->scene;
     struct wlr_scene_output *scene_output = wlr_scene_get_scene_output(scene, output->wlr_output);
 
-    wlr_scene_output_commit(scene_output, NULL);
+    bool want_tearing = true;
+
+    struct wlr_output_state state;
+    wlr_output_state_init(&state);
+
+    bool build_ok = wlr_scene_output_build_state(scene_output, &state, NULL);
+    if (!build_ok) {
+        wlr_output_state_finish(&state);
+        if (!output->logged_async_probe || output->last_async_commit) {
+            output->logged_async_probe = true;
+            output->last_async_commit = false;
+            wlr_log(WLR_ERROR, "output %s: build_ok=0 (async flip STOPPED)",
+                    output->wlr_output->name);
+        }
+        wlr_scene_output_commit(scene_output, NULL);
+    } else {
+        errno = 0;
+        state.tearing_page_flip = false;
+        bool test_vsync = wlr_output_test_state(output->wlr_output, &state);
+        int err_vsync = errno;
+
+        errno = 0;
+        state.tearing_page_flip = true;
+        bool test_async = wlr_output_test_state(output->wlr_output, &state);
+        int err_async = errno;
+
+        bool commit_ok = false;
+        int err_commit = 0;
+
+        if (test_async) {
+            errno = 0;
+            commit_ok = wlr_output_commit_state(output->wlr_output, &state);
+            err_commit = errno;
+        }
+
+        if (!commit_ok) {
+            state.tearing_page_flip = false;
+            if (!wlr_output_commit_state(output->wlr_output, &state)) {
+                wlr_log(WLR_ERROR, "output %s: vsync fallback commit failed (%s)",
+                        output->wlr_output->name, strerror(errno));
+            }
+        }
+
+        if (!output->logged_async_probe || test_async != output->last_async_commit) {
+            output->logged_async_probe = true;
+            output->last_async_commit = test_async;
+            wlr_log(WLR_ERROR,
+                    "output %s: want=%d build_ok=1 vsync_test=%d (%s) async_test=%d (%s) commit=%d "
+                    "(%s)",
+                    output->wlr_output->name, want_tearing, test_vsync, strerror(err_vsync),
+                    test_async, strerror(err_async), commit_ok, strerror(err_commit));
+        }
+
+        wlr_output_state_finish(&state);
+    }
 
     // Send a frame done event with the current time
     struct timespec now;
     clock_gettime(CLOCK_MONOTONIC, &now);
     wlr_scene_output_send_frame_done(scene_output, &now);
 }
+
+// static void qw_output_handle_frame(struct wl_listener *listener, void *data) {
+//     UNUSED(data);
+
+//     // Called when the output is ready to display a new frame
+//     struct qw_output *output = wl_container_of(listener, output, frame);
+//     struct qw_server *server = output->server;
+//     struct wlr_scene *scene = output->server->scene;
+//     struct wlr_scene_output *scene_output = wlr_scene_get_scene_output(scene,
+//     output->wlr_output);
+
+//     bool want_tearing =
+//         (server->tearing_rule == QW_TEARING_DISABLE_VSYNC) ||
+//         (server->tearing_rule == QW_TEARING_FOLLOW_HINTS && qw_output_wants_tearing(output));
+
+//     if (want_tearing != server->tearing_active) {
+//         server->tearing_active = want_tearing;
+//         wlr_log(WLR_ERROR, "Tearing state changed: %d.", want_tearing);
+
+//         if (server->tearing_rule == QW_TEARING_DISABLE_VSYNC) {
+//             wlr_log(WLR_ERROR, "Tearing rule disabled vsync.");
+//         }
+
+//         if (server->tearing_rule == QW_TEARING_FOLLOW_HINTS && qw_output_wants_tearing(output)) {
+//             wlr_log(WLR_ERROR, "Follow hints and output wants tearing");
+//         }
+//     }
+
+//     if (!want_tearing) {
+//         wlr_scene_output_commit(scene_output, NULL);
+//     } else {
+//         struct wlr_output_state state;
+//         wlr_output_state_init(&state);
+
+//         if (!wlr_scene_output_build_state(scene_output, &state, NULL)) {
+//             wlr_output_state_finish(&state);
+//             wlr_scene_output_commit(scene_output, NULL);
+//         } else {
+//             state.tearing_page_flip = true;
+
+//             if (!wlr_output_test_state(output->wlr_output, &state) ||
+//                 !wlr_output_commit_state(output->wlr_output, &state)) {
+//                 // Driver/connector/mode rejected async flip; retry as vsync.
+//                 state.tearing_page_flip = false;
+//                 if (!wlr_output_commit_state(output->wlr_output, &state)) {
+//                     wlr_log(WLR_ERROR, "failed to commit output state on %s",
+//                             output->wlr_output->name);
+//                 }
+//             }
+
+//             wlr_output_state_finish(&state);
+//         }
+//     }
+
+//     // Send a frame done event with the current time
+//     struct timespec now;
+//     clock_gettime(CLOCK_MONOTONIC, &now);
+//     wlr_scene_output_send_frame_done(scene_output, &now);
+// }
 
 static void qw_output_handle_destroy(struct wl_listener *listener, void *data) {
     UNUSED(data);

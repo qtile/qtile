@@ -284,7 +284,13 @@ class Base(base._Window):
         if self.group and self.group.current_window is not self:
             self.group.focus(self)
 
+        if self.qtile.config.wl_allow_tearing == "auto":
+            self.update_tearing_state()
+
         hook.fire("client_focus", self)
+
+    def update_tearing_state(self) -> None:
+        pass
 
     def handle_pointer_notify_enter(self, sx: int, sy: int) -> None:
         pass
@@ -954,6 +960,10 @@ class Window(Base, base.Window):
     @expose_command()
     def disable_fullscreen(self) -> None:
         self.fullscreen = False
+
+    def update_tearing_state(self) -> None:
+        can_tear = any(m.compare(self) for m in self.qtile.config.wl_tearing_rules)
+        self._ptr.can_tear = can_tear
 
 
 class Static(Base, base.Static):

@@ -159,6 +159,11 @@ PROTOS: list[Protocol] = [
         build_client=True,
         build_server=False,
     ),
+    Protocol(
+        f"{WAYLAND_PROTOCOLS}/staging/tearing-control/tearing-control-v1.xml",
+        build_client=True,
+        build_server=False,
+    ),
 ]
 
 TEST_CLIENTS: list[TestClient] = [
@@ -282,6 +287,15 @@ TEST_CLIENTS: list[TestClient] = [
             TEST_CLIENT_SRC_PATH / "virtual-pointer.c",
             CLIENT_BASE,
             QW_PROTO_OUT_PATH / "wlr-virtual-pointer-unstable-v1-protocol.c",
+        ],
+        includes=[QW_PROTO_OUT_PATH, TEST_CLIENT_SRC_PATH],
+    ),
+    TestClient(
+        name="tearing-client",
+        sources=[
+            TEST_CLIENT_SRC_PATH / "tearing-client.c",
+            CLIENT_BASE,
+            QW_PROTO_OUT_PATH / "tearing-control-v1-protocol.c",
         ],
         includes=[QW_PROTO_OUT_PATH, TEST_CLIENT_SRC_PATH],
     ),

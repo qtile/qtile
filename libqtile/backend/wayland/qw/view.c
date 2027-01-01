@@ -41,7 +41,7 @@ void qw_view_cleanup_borders(struct qw_view *view) {
 }
 
 // Recursively search through a view's tree until we find a wlr_surface
-static struct wlr_surface *qw_view_get_surface_from_tree(struct wlr_scene_node *node) {
+struct wlr_surface *qw_view_get_surface_from_tree(struct wlr_scene_node *node) {
     if (node == NULL) {
         return NULL;
     }

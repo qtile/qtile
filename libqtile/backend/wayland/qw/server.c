@@ -92,6 +92,7 @@ void qw_server_finalize(struct qw_server *server) {
     wl_list_remove(&server->set_output_power_mode.link);
     wl_list_remove(&server->new_shortcut_inhibitor.link);
     wl_list_remove(&server->system_bell_ring.link);
+    wl_list_remove(&server->tearing_new_object.link);
 
 #if WLR_HAS_XWAYLAND
     if (server->xwayland != NULL) {
@@ -868,6 +869,94 @@ static void qw_server_handle_system_bell_ring(struct wl_listener *listener, void
     server->on_system_bell_cb(server->cb_data, view_data);
 }
 
+static void qw_tearing_hint_destroy(struct qw_tearing_hint *th) {
+    if (th == NULL) {
+        return;
+    }
+
+    wl_list_remove(&th->set_hint.link);
+    wl_list_remove(&th->destroy.link);
+    wl_list_remove(&th->surface_destroy.link);
+    wl_list_remove(&th->link);
+    free(th);
+}
+
+static void qw_tearing_hint_handle_set_hint(struct wl_listener *listener, void *data) {
+    UNUSED(data);
+    struct qw_tearing_hint *th = wl_container_of(listener, th, set_hint);
+    th->hint = th->tearing_control->current;
+    wlr_log(WLR_ERROR, "DEBUG: tearing set hint %d", th->hint);
+}
+
+static void qw_tearing_hint_handle_destroy(struct wl_listener *listener, void *data) {
+    UNUSED(data);
+    struct qw_tearing_hint *th = wl_container_of(listener, th, destroy);
+    qw_tearing_hint_destroy(th);
+}
+
+static void qw_tearing_hint_handle_surface_destroy(struct wl_listener *listener, void *data) {
+    UNUSED(data);
+    struct qw_tearing_hint *th = wl_container_of(listener, th, surface_destroy);
+    qw_tearing_hint_destroy(th);
+}
+
+static void qw_server_handle_tearing_new_object(struct wl_listener *listener, void *data) {
+    struct qw_server *server = wl_container_of(listener, server, tearing_new_object);
+    struct wlr_tearing_control_v1 *tc = data;
+
+    wlr_log(WLR_ERROR, "DEBUG: New tearing object");
+
+    if (tc == NULL || tc->surface == NULL) {
+        return;
+    }
+
+    struct qw_tearing_hint *existing, *tmp;
+    wl_list_for_each_safe(existing, tmp, &server->tearing_hints, link) {
+        if (existing->surface == tc->surface) {
+            qw_tearing_hint_destroy(existing);
+            break;
+        }
+    }
+
+    struct qw_tearing_hint *th = calloc(1, sizeof(*th));
+    if (th == NULL) {
+        wlr_log(WLR_ERROR, "Could not create qw_tearing_hint.");
+        return;
+    }
+
+    th->server = server;
+    th->tearing_control = tc;
+    th->surface = tc->surface;
+    th->hint = tc->current;
+
+    th->set_hint.notify = qw_tearing_hint_handle_set_hint;
+    wl_signal_add(&tc->events.set_hint, &th->set_hint);
+
+    th->destroy.notify = qw_tearing_hint_handle_destroy;
+    wl_signal_add(&tc->events.destroy, &th->destroy);
+
+    th->surface_destroy.notify = qw_tearing_hint_handle_surface_destroy;
+    wl_signal_add(&tc->surface->events.destroy, &th->surface_destroy);
+
+    wl_list_insert(&server->tearing_hints, &th->link);
+}
+
+enum wp_tearing_control_v1_presentation_hint
+qw_server_get_tearing_hint(struct qw_server *server, struct wlr_surface *surface) {
+    if (server == NULL || surface == NULL) {
+        return WP_TEARING_CONTROL_V1_PRESENTATION_HINT_VSYNC;
+    }
+
+    struct qw_tearing_hint *th;
+    wl_list_for_each(th, &server->tearing_hints, link) {
+        if (th->surface == surface) {
+            return th->hint;
+        }
+    }
+
+    return WP_TEARING_CONTROL_V1_PRESENTATION_HINT_VSYNC;
+}
+
 // Initialize the server object with all components and listeners.
 bool qw_server_init(struct qw_server *server) {
     server->display = wl_display_create();
@@ -969,6 +1058,15 @@ bool qw_server_init(struct qw_server *server) {
         wlr_log(WLR_ERROR, "failed to create alpha modifier");
         return false;
     }
+
+    server->tearing_control = wlr_tearing_control_manager_v1_create(server->display, 1);
+    if (server->tearing_control == NULL) {
+        wlr_log(WLR_ERROR, "failed to create tearing control manager");
+        return false;
+    }
+    wl_list_init(&server->tearing_hints);
+    server->tearing_new_object.notify = qw_server_handle_tearing_new_object;
+    wl_signal_add(&server->tearing_control->events.new_object, &server->tearing_new_object);
 
     server->scene = wlr_scene_create();
     if (server->scene == NULL) {

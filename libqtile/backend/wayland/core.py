@@ -46,7 +46,7 @@ import time
 from collections import defaultdict
 from collections.abc import Generator
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from libqtile import config, hook, utils
 from libqtile.backend import base
@@ -1025,6 +1025,26 @@ class Core(base.Core):
     def handle_system_bell(self, wid: int) -> None:
         window = self.qtile.windows_map.get(wid, None)
         hook.fire("system_bell", window)
+
+    def _set_tearing(self, mode: bool | Literal["auto"] = False) -> None:
+        if mode is True:
+            logger.warning("Config - disable vsync")
+            self.qw.tearing_rule = lib.QW_TEARING_DISABLE_VSYNC
+        elif mode is False:
+            logger.warning("Config - force vsync")
+            self.qw.tearing_rule = lib.QW_TEARING_FORCE_VSYNC
+        elif mode == "auto":
+            logger.warning("Config - follow hints")
+            self.qw.tearing_rule = lib.QW_TEARING_FOLLOW_HINTS
+
+    def setup_tearing(self) -> None:
+        logger.warning("Setup tearing %s", self.qtile.config.wl_allow_tearing)
+        self._set_tearing(self.qtile.config.wl_allow_tearing)
+
+    @expose_command
+    def allow_tearing(self, mode: bool | Literal["auto"] = False) -> None:
+        """Set the tearing mode. False = disabled. True = enabled. "auto" = use window hints/rules."""
+        self._set_tearing(mode)
 
 
 class Painter:
