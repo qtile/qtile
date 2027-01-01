@@ -95,50 +95,63 @@ static void qw_output_handle_frame(struct wl_listener *listener, void *data) {
     // Called when the output is ready to display a new frame
     struct qw_output *output = wl_container_of(listener, output, frame);
     struct qw_server *server = output->server;
-    struct wlr_scene *scene = output->server->scene;
+    struct wlr_scene *scene = server->scene;
     struct wlr_scene_output *scene_output = wlr_scene_get_scene_output(scene, output->wlr_output);
 
-    bool want_tearing =
-        (server->tearing_rule == QW_TEARING_DISABLE_VSYNC) ||
-        (server->tearing_rule == QW_TEARING_FOLLOW_HINTS && qw_output_wants_tearing(output));
+    bool want_tearing = true;
 
-    if (want_tearing != server->tearing_active) {
-        server->tearing_active = want_tearing;
-        wlr_log(WLR_ERROR, "Tearing state changed: %d.", want_tearing);
+    struct wlr_output_state state;
+    wlr_output_state_init(&state);
 
-        if (server->tearing_rule == QW_TEARING_DISABLE_VSYNC) {
-            wlr_log(WLR_ERROR, "Tearing rule disabled vsync.");
+    bool build_ok = wlr_scene_output_build_state(scene_output, &state, NULL);
+    if (!build_ok) {
+        wlr_output_state_finish(&state);
+        if (!output->logged_async_probe || output->last_async_commit) {
+            output->logged_async_probe = true;
+            output->last_async_commit = false;
+            wlr_log(WLR_ERROR, "output %s: build_ok=0 (async flip STOPPED)",
+                    output->wlr_output->name);
         }
-
-        if (server->tearing_rule == QW_TEARING_FOLLOW_HINTS && qw_output_wants_tearing(output)) {
-            wlr_log(WLR_ERROR, "Follow hints and output wants tearing");
-        }
-    }
-
-    if (!want_tearing) {
         wlr_scene_output_commit(scene_output, NULL);
     } else {
-        struct wlr_output_state state;
-        wlr_output_state_init(&state);
+        errno = 0;
+        state.tearing_page_flip = false;
+        bool test_vsync = wlr_output_test_state(output->wlr_output, &state);
+        int err_vsync = errno;
 
-        if (!wlr_scene_output_build_state(scene_output, &state, NULL)) {
-            wlr_output_state_finish(&state);
-            wlr_scene_output_commit(scene_output, NULL);
-        } else {
-            state.tearing_page_flip = true;
+        errno = 0;
+        state.tearing_page_flip = true;
+        bool test_async = wlr_output_test_state(output->wlr_output, &state);
+        int err_async = errno;
 
-            if (!wlr_output_test_state(output->wlr_output, &state) ||
-                !wlr_output_commit_state(output->wlr_output, &state)) {
-                // Driver/connector/mode rejected async flip; retry as vsync.
-                state.tearing_page_flip = false;
-                if (!wlr_output_commit_state(output->wlr_output, &state)) {
-                    wlr_log(WLR_ERROR, "failed to commit output state on %s",
-                            output->wlr_output->name);
-                }
-            }
+        bool commit_ok = false;
+        int err_commit = 0;
 
-            wlr_output_state_finish(&state);
+        if (test_async) {
+            errno = 0;
+            commit_ok = wlr_output_commit_state(output->wlr_output, &state);
+            err_commit = errno;
         }
+
+        if (!commit_ok) {
+            state.tearing_page_flip = false;
+            if (!wlr_output_commit_state(output->wlr_output, &state)) {
+                wlr_log(WLR_ERROR, "output %s: vsync fallback commit failed (%s)",
+                        output->wlr_output->name, strerror(errno));
+            }
+        }
+
+        if (!output->logged_async_probe || test_async != output->last_async_commit) {
+            output->logged_async_probe = true;
+            output->last_async_commit = test_async;
+            wlr_log(WLR_ERROR,
+                    "output %s: want=%d build_ok=1 vsync_test=%d (%s) async_test=%d (%s) commit=%d "
+                    "(%s)",
+                    output->wlr_output->name, want_tearing, test_vsync, strerror(err_vsync),
+                    test_async, strerror(err_async), commit_ok, strerror(err_commit));
+        }
+
+        wlr_output_state_finish(&state);
     }
 
     // Send a frame done event with the current time
@@ -146,6 +159,65 @@ static void qw_output_handle_frame(struct wl_listener *listener, void *data) {
     clock_gettime(CLOCK_MONOTONIC, &now);
     wlr_scene_output_send_frame_done(scene_output, &now);
 }
+
+// static void qw_output_handle_frame(struct wl_listener *listener, void *data) {
+//     UNUSED(data);
+
+//     // Called when the output is ready to display a new frame
+//     struct qw_output *output = wl_container_of(listener, output, frame);
+//     struct qw_server *server = output->server;
+//     struct wlr_scene *scene = output->server->scene;
+//     struct wlr_scene_output *scene_output = wlr_scene_get_scene_output(scene,
+//     output->wlr_output);
+
+//     bool want_tearing =
+//         (server->tearing_rule == QW_TEARING_DISABLE_VSYNC) ||
+//         (server->tearing_rule == QW_TEARING_FOLLOW_HINTS && qw_output_wants_tearing(output));
+
+//     if (want_tearing != server->tearing_active) {
+//         server->tearing_active = want_tearing;
+//         wlr_log(WLR_ERROR, "Tearing state changed: %d.", want_tearing);
+
+//         if (server->tearing_rule == QW_TEARING_DISABLE_VSYNC) {
+//             wlr_log(WLR_ERROR, "Tearing rule disabled vsync.");
+//         }
+
+//         if (server->tearing_rule == QW_TEARING_FOLLOW_HINTS && qw_output_wants_tearing(output)) {
+//             wlr_log(WLR_ERROR, "Follow hints and output wants tearing");
+//         }
+//     }
+
+//     if (!want_tearing) {
+//         wlr_scene_output_commit(scene_output, NULL);
+//     } else {
+//         struct wlr_output_state state;
+//         wlr_output_state_init(&state);
+
+//         if (!wlr_scene_output_build_state(scene_output, &state, NULL)) {
+//             wlr_output_state_finish(&state);
+//             wlr_scene_output_commit(scene_output, NULL);
+//         } else {
+//             state.tearing_page_flip = true;
+
+//             if (!wlr_output_test_state(output->wlr_output, &state) ||
+//                 !wlr_output_commit_state(output->wlr_output, &state)) {
+//                 // Driver/connector/mode rejected async flip; retry as vsync.
+//                 state.tearing_page_flip = false;
+//                 if (!wlr_output_commit_state(output->wlr_output, &state)) {
+//                     wlr_log(WLR_ERROR, "failed to commit output state on %s",
+//                             output->wlr_output->name);
+//                 }
+//             }
+
+//             wlr_output_state_finish(&state);
+//         }
+//     }
+
+//     // Send a frame done event with the current time
+//     struct timespec now;
+//     clock_gettime(CLOCK_MONOTONIC, &now);
+//     wlr_scene_output_send_frame_done(scene_output, &now);
+// }
 
 static void qw_output_handle_destroy(struct wl_listener *listener, void *data) {
     UNUSED(data);

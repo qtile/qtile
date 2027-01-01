@@ -883,9 +883,9 @@ static void qw_tearing_hint_destroy(struct qw_tearing_hint *th) {
 
 static void qw_tearing_hint_handle_set_hint(struct wl_listener *listener, void *data) {
     UNUSED(data);
-    wlr_log(WLR_ERROR, "DEBUG: tearing set hint");
     struct qw_tearing_hint *th = wl_container_of(listener, th, set_hint);
     th->hint = th->tearing_control->current;
+    wlr_log(WLR_ERROR, "DEBUG: tearing set hint %d", th->hint);
 }
 
 static void qw_tearing_hint_handle_destroy(struct wl_listener *listener, void *data) {

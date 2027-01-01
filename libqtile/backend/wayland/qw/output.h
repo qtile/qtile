@@ -42,6 +42,10 @@ struct qw_output {
     struct wlr_box layer_area;
     struct wlr_box area;
 
+    bool tearing_requested;
+    bool last_async_commit;
+    bool logged_async_probe;
+
     // Private data
     struct wl_list link;
     struct wl_listener frame;
